@@ -9,6 +9,7 @@ import type { ComfyModelId, ImageCanvas } from "../../types/imageCanvas";
 import { GenerateButton } from "./GenerateButton";
 import { PromptTranslateButton } from "./PromptTranslateButton";
 import { ReferenceTiles } from "./ReferenceTiles";
+import { ResolutionControl } from "./ResolutionControl";
 import styles from "./CanvasWorkspace.module.css";
 
 /** Пауза ввода, после которой промпт сохраняется на сервер. */
@@ -108,6 +109,10 @@ export function Composer({ canvas, actions, agent, draftPrompt, onDraftPromptApp
           aria-label="Модель"
         />
       </div>
+
+      {canvas.model === "qwen" && (
+        <ResolutionControl value={canvas.resolution} onChange={(resolution) => void actions.patch({ resolution })} />
+      )}
 
       <Textarea
         ref={textareaRef}

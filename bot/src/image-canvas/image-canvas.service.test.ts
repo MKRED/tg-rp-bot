@@ -13,6 +13,7 @@ function canvasRecord(over: Record<string, unknown> = {}) {
     userId: "u1",
     name: "Холст",
     model: "qwen",
+    resolution: 1024,
     prompt: "",
     referenceThumbs: [] as string[],
     genStatus: "idle",
@@ -67,7 +68,7 @@ describe("ImageCanvasService", () => {
 
   it("новый холст без названия — «Новый холст»", async () => {
     const { service, canvases } = setup();
-    await service.create("u1", "  ");
+    expect((await service.create("u1", "  ")).resolution).toBe(1024);
     expect(canvases.create).toHaveBeenCalledWith("u1", "Новый холст");
   });
 

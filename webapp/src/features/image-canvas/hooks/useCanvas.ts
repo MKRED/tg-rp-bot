@@ -61,18 +61,24 @@ export function useCanvas(id: number) {
   );
 
   // Промпт и прочие поля сохраняются тихо: ошибку покажем, но индикатор не нужен.
-  const patchSeq = useRef(0);
+  // Записываем изменения по очереди, чтобы генерация получила последние настройки и промпт.
+  const pending = useRef(Promise.resolve(true));
   const patch = useCallback(
     async (values: ImageCanvasPatch) => {
-      const seq = ++patchSeq.current;
-      try {
-        const updated = await api.updateCanvas(id, values);
-        // Ответ на старый запрос не должен затереть более новый ввод.
-        if (seq === patchSeq.current) setCanvas((prev) => (prev ? { ...updated, prompt: values.prompt ?? prev.prompt } : updated));
-      } catch (err) {
-        console.error("Failed to save image canvas", err);
-        showToast({ type: "error", message: "Не удалось сохранить изменения холста" });
-      }
+      const saved = pending.current.then(async (priorSaved) => {
+        try {
+          const updated = await api.updateCanvas(id, values);
+          setCanvas((prev) => (prev ? { ...updated, prompt: values.prompt ?? prev.prompt } : updated));
+          return priorSaved;
+        } catch (err) {
+          console.error("Failed to save image canvas", err);
+          showToast({ type: "error", message: "Не удалось сохранить изменения холста" });
+          return false;
+        }
+      });
+      pending.current = saved;
+      await saved;
+      if (pending.current === saved) pending.current = Promise.resolve(true);
     },
     [id, showToast],
   );
@@ -89,7 +95,11 @@ export function useCanvas(id: number) {
     reorderReferences: (order: number[]) =>
       run("reference", () => api.reorderReferences(id, order), "Не удалось переставить картинки"),
     removeReference: (slot: number) => run("reference", () => api.removeReference(id, slot), "Не удалось убрать картинку"),
-    generate: () => run("generate", () => api.generate(id), "Не удалось запустить генерацию"),
+    generate: () =>
+      run("generate", async () => {
+        if (!(await pending.current)) throw new Error("Проверьте настройки холста перед генерацией");
+        return api.generate(id);
+      }, "Не удалось запустить генерацию"),
     cancel: () => run("cancel", () => api.cancelGeneration(id), "Не удалось остановить генерацию"),
     saveDraft: (itemId: number, thumb: string) => run("save", () => api.saveDraft(id, itemId, thumb), "Не удалось сохранить вариант"),
     deleteItem: (itemId: number) => run("delete", () => api.deleteItem(id, itemId), "Не удалось удалить картинку"),

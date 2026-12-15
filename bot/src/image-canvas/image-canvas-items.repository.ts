@@ -1,5 +1,5 @@
 import { Injectable } from "@nestjs/common";
-import { MAX_CANVAS_DRAFTS, type ComfyModelId } from "@tg-rp-bot/shared";
+import { MAX_CANVAS_DRAFTS, type CanvasResolution, type ComfyModelId } from "@tg-rp-bot/shared";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { DatabaseService } from "../database/database.service.js";
 import { schema } from "../db/index.js";
@@ -16,6 +16,7 @@ export interface CanvasItemMeta {
   thumb: string | null;
   prompt: string;
   model: ComfyModelId;
+  resolution: CanvasResolution;
   seed: number;
   width: number | null;
   height: number | null;
@@ -26,6 +27,7 @@ export interface NewDraft {
   image: string;
   prompt: string;
   model: ComfyModelId;
+  resolution: CanvasResolution;
   seed: number;
   width: number | null;
   height: number | null;
@@ -67,6 +69,7 @@ export class ImageCanvasItemsRepository {
         thumb: this.table.thumb,
         prompt: this.table.prompt,
         model: this.table.model,
+        resolution: this.table.resolution,
         seed: this.table.seed,
         width: this.table.width,
         height: this.table.height,
@@ -144,6 +147,7 @@ export class ImageCanvasItemsRepository {
           image: encryptField(draft.image, key),
           prompt: encryptField(draft.prompt, key),
           model: draft.model,
+          resolution: draft.resolution,
           seed: draft.seed,
           width: draft.width,
           height: draft.height,

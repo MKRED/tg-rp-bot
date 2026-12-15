@@ -112,7 +112,10 @@ export function CanvasWorkspace({ canvas, actions }: CanvasWorkspaceProps) {
           actions={actions}
           onToCanvas={() => setTab("canvas")}
           onRepeat={(variant) => {
-            if (variant.model !== canvas.model) void actions.patch({ model: variant.model });
+            const resolution = variant.model === "qwen" ? variant.resolution : canvas.resolution;
+            if (variant.model !== canvas.model || resolution !== canvas.resolution) {
+              void actions.patch({ model: variant.model, resolution });
+            }
             setRepeatPrompt(variant.prompt);
             setTab("canvas");
           }}

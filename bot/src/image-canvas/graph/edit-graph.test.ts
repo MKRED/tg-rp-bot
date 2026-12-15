@@ -24,6 +24,12 @@ function danglingLinks(graph: ComfyGraph): string[] {
 }
 
 describe("buildEditGraph", () => {
+  it("1536 доступно только для Uncensored, по умолчанию 1024", () => {
+    expect(buildEditGraph({ ...BASE, model: "qwen" }).encode!.inputs.resolution).toBe(1024);
+    expect(buildEditGraph({ ...BASE, model: "qwen", resolution: 1536 }).encode!.inputs.resolution).toBe(1536);
+    expect(buildEditGraph({ ...BASE, model: "qwen_turbo", resolution: 1536 }).encode!.inputs.resolution).toBe(1024);
+  });
+
   it.each(["qwen", "qwen_turbo"] as const)("%s: ноды — ровно из требований проверки готовности, ссылки целы", (model) => {
     const graph = buildEditGraph({ ...BASE, model });
     const required = MODEL_REQUIREMENTS.find((r) => r.id === model)!.nodes;

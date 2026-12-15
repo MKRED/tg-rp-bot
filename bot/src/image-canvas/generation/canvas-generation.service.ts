@@ -75,7 +75,12 @@ export class CanvasGenerationService implements OnApplicationBootstrap {
     try {
       const images: string[] = [];
       for (const reference of references) images.push(await this.comfy.upload(userId, reference));
-      const request: GenerationRequest = { model: canvas.model, prompt, seed: randomSeed() };
+      const request: GenerationRequest = {
+        model: canvas.model,
+        resolution: canvas.model === "qwen" ? canvas.resolution : 1024,
+        prompt,
+        seed: randomSeed(),
+      };
       const graph = buildEditGraph({ ...request, images, filenamePrefix: `${COMFY_SUBFOLDER}/canvas` });
       const promptId = await this.comfy.submit(userId, graph);
       const startedAt = new Date();
@@ -170,6 +175,7 @@ export class CanvasGenerationService implements OnApplicationBootstrap {
         image: toDataUrl("image/png", data),
         prompt: request.prompt,
         model: request.model,
+        resolution: request.resolution ?? 1024, // Задания, запущенные до миграции.
         seed: request.seed,
         width: size?.width ?? null,
         height: size?.height ?? null,

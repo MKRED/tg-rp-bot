@@ -407,6 +407,13 @@
       "when": 1794458992231,
       "tag": "0057_coauthor_drop_use_ask_user",
       "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1797318157065,
+      "tag": "0058_canvas_resolution",
+      "breakpoints": true
     }
   ]
 }

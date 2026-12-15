@@ -19,6 +19,11 @@ async function valid(metatype: new () => object, body: unknown): Promise<boolean
 const PNG = "data:image/png;base64,iVBORw0KGgo=";
 
 describe("image canvas DTO", () => {
+  it("принимает только поддерживаемые числовые разрешения", async () => {
+    for (const resolution of [1024, 1536]) expect(await valid(ImageCanvasPatchDto, { resolution })).toBe(true);
+    for (const resolution of [null, "1536", 2048]) expect(await valid(ImageCanvasPatchDto, { resolution })).toBe(false);
+  });
+
   it("patch: известная модель, промпт строкой", async () => {
     expect(await valid(ImageCanvasPatchDto, { model: "qwen_turbo", prompt: "<image1> улыбается" })).toBe(true);
     expect(await valid(ImageCanvasPatchDto, { model: "flux" })).toBe(false);

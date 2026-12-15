@@ -21,6 +21,9 @@ export const MAX_CANVAS_THUMB_CHARS = 200_000;
 export const CANVAS_REFERENCE_MAX_SIDE = 1536;
 export const CANVAS_THUMB_MAX_SIDE = 320;
 
+export const CANVAS_RESOLUTIONS = [1024, 1536] as const;
+export type CanvasResolution = (typeof CANVAS_RESOLUTIONS)[number];
+
 /** Строка списка холстов. */
 export interface ImageCanvasListItem {
   id: number;
@@ -46,6 +49,7 @@ export interface CanvasGeneration {
 export interface CanvasDraft {
   id: number;
   model: ComfyModelId;
+  resolution: CanvasResolution;
   prompt: string;
   width: number | null;
   height: number | null;
@@ -61,6 +65,7 @@ export interface ImageCanvas {
   id: number;
   name: string;
   model: ComfyModelId;
+  resolution: CanvasResolution;
   prompt: string;
   /** Миниатюры прикреплённых картинок по порядку: индекс 0 — `<image1>`. */
   references: string[];
@@ -74,6 +79,7 @@ export interface ImageCanvas {
 export interface ImageCanvasPatch {
   name?: string;
   model?: ComfyModelId;
+  resolution?: CanvasResolution;
   prompt?: string;
 }
 

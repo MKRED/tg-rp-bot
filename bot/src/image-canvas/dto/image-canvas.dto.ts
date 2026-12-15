@@ -1,4 +1,6 @@
 import {
+  CANVAS_RESOLUTIONS,
+  type CanvasResolution,
   MAX_CANVAS_IMAGE_CHARS,
   MAX_CANVAS_PROMPT_CHARS,
   MAX_CANVAS_THUMB_CHARS,
@@ -9,7 +11,7 @@ import {
   type ReorderCanvasReferencesInput,
   type SaveCanvasDraftInput,
 } from "@tg-rp-bot/shared";
-import { ArrayMaxSize, IsArray, IsIn, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min } from "class-validator";
+import { ArrayMaxSize, IsArray, IsIn, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min, ValidateIf } from "class-validator";
 
 /** Картинка — только data URL изображения в base64 (сервер его разбирает и грузит в ComfyUI). */
 const DATA_IMAGE = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
@@ -33,6 +35,10 @@ export class ImageCanvasPatchDto implements ImageCanvasPatch {
   @IsOptional()
   @IsIn(MODELS, { message: "Unknown model" })
   model?: ComfyModelId;
+
+  @ValidateIf((_, value) => value !== undefined)
+  @IsIn(CANVAS_RESOLUTIONS)
+  resolution?: CanvasResolution;
 
   @IsOptional()
   @IsString()

@@ -14,6 +14,7 @@ import {
 } from "drizzle-orm/pg-core";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import type {
+  CanvasResolution,
   AutoTranslateScope,
   PromptTranslateEngine,
   ReasoningEffort,
@@ -810,6 +811,7 @@ export const imageCanvases = pgTable("image_canvases", {
     .references(() => users.id, { onDelete: "cascade" }),
   name: text("name").notNull(),
   model: text("model").notNull().default("qwen"),
+  resolution: integer("resolution").$type<CanvasResolution>().notNull().default(1024),
   prompt: text("prompt").notNull().default(""),
   references: jsonb("references").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
   referenceThumbs: jsonb("reference_thumbs").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
@@ -847,6 +849,7 @@ export const imageCanvasItems = pgTable(
     thumb: text("thumb"),
     prompt: text("prompt").notNull().default(""),
     model: text("model").notNull(),
+    resolution: integer("resolution").$type<CanvasResolution>().notNull().default(1024),
     seed: bigint("seed", { mode: "number" }).notNull(),
     width: integer("width"),
     height: integer("height"),

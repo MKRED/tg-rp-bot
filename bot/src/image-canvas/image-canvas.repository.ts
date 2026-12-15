@@ -1,5 +1,5 @@
 import { Injectable } from "@nestjs/common";
-import type { ComfyModelId } from "@tg-rp-bot/shared";
+import type { CanvasResolution, ComfyModelId, ImageCanvasPatch } from "@tg-rp-bot/shared";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { DatabaseService } from "../database/database.service.js";
 import { schema } from "../db/index.js";
@@ -11,6 +11,7 @@ import { decryptField, encryptField } from "../utils/index.js";
 /** Параметры текущей генерации, нужные, чтобы записать её результат черновиком. */
 export interface GenerationRequest {
   model: ComfyModelId;
+  resolution: CanvasResolution;
   prompt: string;
   seed: number;
 }
@@ -21,6 +22,7 @@ export interface CanvasRecord {
   userId: string;
   name: string;
   model: ComfyModelId;
+  resolution: CanvasResolution;
   prompt: string;
   referenceThumbs: string[];
   genStatus: "idle" | "running" | "error";
@@ -54,6 +56,7 @@ const CANVAS_COLUMNS = {
   userId: schema.imageCanvases.userId,
   name: schema.imageCanvases.name,
   model: schema.imageCanvases.model,
+  resolution: schema.imageCanvases.resolution,
   prompt: schema.imageCanvases.prompt,
   referenceThumbs: schema.imageCanvases.referenceThumbs,
   genStatus: schema.imageCanvases.genStatus,
@@ -147,7 +150,7 @@ export class ImageCanvasRepository {
   async update(
     userId: string,
     id: number,
-    patch: { name?: string; model?: ComfyModelId; prompt?: string },
+    patch: ImageCanvasPatch,
   ): Promise<CanvasRecord | undefined> {
     const t0 = Date.now();
     const key = await this.keys.forUser(userId);
@@ -155,6 +158,7 @@ export class ImageCanvasRepository {
       .update(this.table)
       .set({
         ...(patch.name !== undefined && { name: patch.name }),
+        resolution: patch.resolution,
         ...(patch.model !== undefined && { model: patch.model }),
         ...(patch.prompt !== undefined && { prompt: encryptField(patch.prompt, key) }),
       })

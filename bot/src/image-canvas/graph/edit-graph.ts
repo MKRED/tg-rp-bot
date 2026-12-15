@@ -1,4 +1,4 @@
-import type { ComfyModelId } from "@tg-rp-bot/shared";
+import type { CanvasResolution, ComfyModelId } from "@tg-rp-bot/shared";
 import { MODEL_REQUIREMENTS } from "../../comfy-agent/readiness/requirements.js";
 
 /** Узел графа в API-формате ComfyUI (`POST /api/prompt`): ссылка на выход — `[id узла, номер выхода]`. */
@@ -11,6 +11,7 @@ export type ComfyGraph = Record<string, ComfyNode>;
 
 export interface EditGraphInput {
   model: ComfyModelId;
+  resolution?: CanvasResolution;
   prompt: string;
   /** Загруженные в ComfyUI картинки по порядку (`subfolder/name`): первая — `<image1>`, задаёт кадр. */
   images: string[];
@@ -41,7 +42,7 @@ function fileName(model: ComfyModelId, loader: string): string {
  * (docs/plan/image-generation-workflows). Имена файлов моделей — из MODEL_REQUIREMENTS, чтобы проверка
  * готовности и граф не расходились. CFG 1: отрицательный промпт не действует, поэтому пустой.
  */
-export function buildEditGraph({ model, prompt, images, seed, filenamePrefix }: EditGraphInput): ComfyGraph {
+export function buildEditGraph({ model, resolution = REFERENCE_RESOLUTION, prompt, images, seed, filenamePrefix }: EditGraphInput): ComfyGraph {
   if (images.length === 0) throw new Error("Edit graph needs at least one image");
   const graph: ComfyGraph = {
     unet: { class_type: "UNETLoader", inputs: { unet_name: fileName(model, "UNETLoader"), weight_dtype: "default" } },
@@ -55,7 +56,7 @@ export function buildEditGraph({ model, prompt, images, seed, filenamePrefix }: 
     vae: ["vae", 0],
     prompt,
     negative_prompt: "",
-    resolution: REFERENCE_RESOLUTION,
+    resolution: model === "qwen" ? resolution : REFERENCE_RESOLUTION,
   };
   images.forEach((image, i) => {
     const id = `image_${i + 1}`;

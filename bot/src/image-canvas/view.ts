@@ -7,6 +7,7 @@ export function toCanvasView(canvas: CanvasRecord, items: CanvasItemMeta[]): Ima
   const draft = (item: CanvasItemMeta): CanvasDraft => ({
     id: item.id,
     model: item.model,
+    resolution: item.resolution,
     prompt: item.prompt,
     width: item.width,
     height: item.height,
@@ -16,6 +17,7 @@ export function toCanvasView(canvas: CanvasRecord, items: CanvasItemMeta[]): Ima
     id: canvas.id,
     name: canvas.name,
     model: canvas.model,
+    resolution: canvas.resolution,
     prompt: canvas.prompt,
     references: canvas.referenceThumbs,
     generation: {

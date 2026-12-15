@@ -126,7 +126,7 @@ function VariantDetails({ canvas, variant, actions, onClose, onToCanvas, onRepea
         {image.src ? <img src={image.src} alt="Вариант" onClick={() => setZoom(true)} /> : image.failed ? <Text c="dimmed">Не удалось загрузить</Text> : <Loader />}
       </div>
       <Group gap="xs">
-        <Badge variant="light">{MODEL_LABEL[variant.model]}</Badge>
+        <Badge variant="light">{MODEL_LABEL[variant.model]} · {variant.resolution}</Badge>
         {variant.width && variant.height && (
           <Text size="xs" c="dimmed">
             {variant.width}×{variant.height}

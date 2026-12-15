@@ -60,7 +60,7 @@ export function CanvasStage({ canvas, actions }: CanvasStageProps) {
   // Пока полная картинка 1 грузится — её миниатюра, чтобы холст не стоял пустым.
   const src = draft ? draftImage.src : (baseImage.src ?? baseThumb);
 
-  const caption = draft ? `Черновик ${draftIndex + 1} из ${drafts.length} · ${MODEL_LABEL[draft.model]}` : "Оригинал";
+  const caption = draft ? `Черновик ${draftIndex + 1} из ${drafts.length} · ${MODEL_LABEL[draft.model]} · ${draft.resolution}` : "Оригинал";
 
   // Галерея: те же слайды, что на холсте. Полные картинки грузим, пока она открыта, — текущую первой.
   const slides = [
@@ -70,7 +70,7 @@ export function CanvasStage({ canvas, actions }: CanvasStageProps) {
     ...drafts.map((d, i) => ({
       key: `item:${canvas.id}:${d.id}`,
       thumb: undefined,
-      caption: `Черновик ${i + 1} · ${MODEL_LABEL[d.model]}`,
+      caption: `Черновик ${i + 1} · ${MODEL_LABEL[d.model]} · ${d.resolution}`,
       load: () => getItemImage(canvas.id, d.id).then((r) => r.image),
     })),
   ];
