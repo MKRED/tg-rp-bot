@@ -29,7 +29,7 @@ export const MODEL_REQUIREMENTS: ModelRequirement[] = [
     id: "qwen",
     label: "Qwen-Image 2.1",
     nodes: [...COMMON_NODES, "KSampler"],
-    files: [{ folder: "diffusion_models", loader: "UNETLoader", input: "unet_name", file: "qwen_image_2.1_int8_convrot.safetensors" }, TEXT_ENCODER, VAE],
+    files: [{ folder: "diffusion_models", loader: "UNETLoader", input: "unet_name", file: "qwen-image-2.1-UC-int8_convrot.safetensors" }, TEXT_ENCODER, VAE],
   },
   {
     id: "qwen_turbo",

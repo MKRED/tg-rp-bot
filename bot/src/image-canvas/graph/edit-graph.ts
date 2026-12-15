@@ -1,5 +1,5 @@
 import type { ComfyModelId } from "@tg-rp-bot/shared";
-import { MODEL_REQUIREMENTS } from "../../comfy-agent/readiness/index.js";
+import { MODEL_REQUIREMENTS } from "../../comfy-agent/readiness/requirements.js";
 
 /** Узел графа в API-формате ComfyUI (`POST /api/prompt`): ссылка на выход — `[id узла, номер выхода]`. */
 export interface ComfyNode {
@@ -21,8 +21,8 @@ export interface EditGraphInput {
 
 /** Расписание сигм Turbo — из рабочего графа 8 (8 шагов дистиллированной модели). */
 export const TURBO_SIGMAS = "1.0, 0.978453, 0.95418, 0.926626, 0.89508, 0.845148, 0.704534, 0.414568, 0";
-/** Шагов у обычной модели (графу 9: официально 40–50, шаблон ComfyUI — 25). */
-export const QWEN_STEPS = 45;
+/** Шаги KSampler для Qwen-Image 2.1 Uncensored INT8. */
+export const QWEN_STEPS = 40;
 /**
  * Референсы приводятся к ~resolution² пикселей. 0 (как в шаблоне) — каждая картинка в своём размере:
  * большая картинка пользователя раздула бы и время, и память; 1024 — проверено на графах 8 и 9.
@@ -37,7 +37,7 @@ function fileName(model: ComfyModelId, loader: string): string {
 }
 
 /**
- * Граф редактирования картинки Qwen-Image 2.1 (обычная или Turbo) по рабочим графам 8 и 9
+ * Граф редактирования картинки Qwen-Image 2.1 (Uncensored INT8 или Turbo) по рабочим графам 8 и 9
  * (docs/plan/image-generation-workflows). Имена файлов моделей — из MODEL_REQUIREMENTS, чтобы проверка
  * готовности и граф не расходились. CFG 1: отрицательный промпт не действует, поэтому пустой.
  */

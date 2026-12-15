@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MODEL_REQUIREMENTS } from "../../comfy-agent/readiness/index.js";
+import { MODEL_REQUIREMENTS } from "../../comfy-agent/readiness/requirements.js";
 import { buildEditGraph, maxImageTag, randomSeed, TURBO_SIGMAS, type ComfyGraph } from "./edit-graph.js";
 
 const BASE = {
@@ -45,9 +45,10 @@ describe("buildEditGraph", () => {
     expect(graph.encode!.inputs["images.image_3"]).toBeUndefined();
   });
 
-  it("обычная: KSampler 45 шагов, CFG 1, seed без потерь; Turbo: сигмы графа 8", () => {
+  it("Uncensored INT8: KSampler 40 шагов, CFG 1, seed без потерь; Turbo: сигмы графа 8", () => {
     const qwen = buildEditGraph({ ...BASE, model: "qwen" });
-    expect(qwen.sample!.inputs).toMatchObject({ steps: 45, cfg: 1, seed: 891836227295375, sampler_name: "euler", scheduler: "simple" });
+    expect(qwen.unet!.inputs.unet_name).toBe("qwen-image-2.1-UC-int8_convrot.safetensors");
+    expect(qwen.sample!.inputs).toMatchObject({ steps: 40, cfg: 1, seed: 891836227295375, sampler_name: "euler", scheduler: "simple" });
     const turbo = buildEditGraph({ ...BASE, model: "qwen_turbo" });
     expect(turbo.sigmas!.inputs.sigmas).toBe(TURBO_SIGMAS);
     expect(turbo.noise!.inputs.noise_seed).toBe(891836227295375);

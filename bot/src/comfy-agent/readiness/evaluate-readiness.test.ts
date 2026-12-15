@@ -12,7 +12,7 @@ function fullObjectInfo(): ObjectInfoByNode {
   const info: ObjectInfoByNode = {};
   for (const node of requiredNodeTypes()) info[node] = { [node]: { input: { required: {} } } };
   const loader = (name: string, input: string, files: string[]) => ({ [name]: { input: { required: { [input]: [files] } } } });
-  info.UNETLoader = loader("UNETLoader", "unet_name", ["qwen_image_2.1_int8_convrot.safetensors", "qwen_image_2.1_turbo_int8_convrot.safetensors"]);
+  info.UNETLoader = loader("UNETLoader", "unet_name", ["qwen-image-2.1-UC-int8_convrot.safetensors", "qwen_image_2.1_turbo_int8_convrot.safetensors"]);
   info.CLIPLoader = loader("CLIPLoader", "clip_name", ["qwen3vl_8b_int8_convrot.safetensors"]);
   info.VAELoader = loader("VAELoader", "vae_name", ["qwen_image_2.1_vae_bf16.safetensors"]);
   return info;
@@ -37,9 +37,17 @@ describe("evaluateReadiness", () => {
     expect(turbo).toMatchObject({ ready: false, missingNodes: ["ManualSigmas"], missingFiles: [] });
   });
 
-  it("нет файла Turbo — не готова только Turbo, с папкой для подсказки", () => {
+  it("исходная Qwen не заменяет Uncensored INT8", () => {
     const info = fullObjectInfo();
     info.UNETLoader = { UNETLoader: { input: { required: { unet_name: [["qwen_image_2.1_int8_convrot.safetensors"]] } } } };
+    const [qwen] = evaluateReadiness(STATS, info).models;
+    expect(qwen.ready).toBe(false);
+    expect(qwen.missingFiles).toEqual([{ folder: "diffusion_models", file: "qwen-image-2.1-UC-int8_convrot.safetensors" }]);
+  });
+
+  it("нет файла Turbo — не готова только Turbo, с папкой для подсказки", () => {
+    const info = fullObjectInfo();
+    info.UNETLoader = { UNETLoader: { input: { required: { unet_name: [["qwen-image-2.1-UC-int8_convrot.safetensors"]] } } } };
     const [qwen, turbo] = evaluateReadiness(STATS, info).models;
     expect(qwen.ready).toBe(true);
     expect(turbo.missingFiles).toEqual([{ folder: "diffusion_models", file: "qwen_image_2.1_turbo_int8_convrot.safetensors" }]);
