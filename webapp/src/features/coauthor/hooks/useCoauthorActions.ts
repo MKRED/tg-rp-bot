@@ -6,7 +6,7 @@ import { getCoauthorChat, reviewCoauthorProposals } from "../api/coauthor-api";
 import { streamCoauthorTurn } from "../api/coauthor-stream";
 import { coauthorErrorCodeMessage, coauthorErrorMessage } from "../lib/errors";
 import { appendLiveText, resetLiveAttempt, upsertLiveStep, type LiveItem } from "../lib/liveTurn";
-import type { CoauthorAnswerInput, CoauthorChat, CoauthorStepEvent, CoauthorStreamError } from "../types/coauthor";
+import type { CoauthorAnswerInput, CoauthorChat, CoauthorRewriteInput, CoauthorStepEvent, CoauthorStreamError } from "../types/coauthor";
 
 /**
  * Действия в чате соавтора. sendingText — отправленное, но ещё без ответа сообщение: лента показывает
@@ -25,7 +25,7 @@ export function useCoauthorActions(chatId: number, setChat: Dispatch<SetStateAct
    * вернёт текст в поле; поток оборвался (сеть, свёрнутый WebView) — ход на сервере идёт дальше, поэтому
    * текст не возвращаем (повторная отправка задвоила бы сообщение), а подхватываем чат: running запустит опрос.
    */
-  const runTurn = async (path: string, body: unknown): Promise<boolean> => {
+  const runTurn = async (path: string, body: unknown, streamProposals = true): Promise<boolean> => {
     let finished = false;
     let failure: string | undefined;
     setLive([]);
@@ -42,7 +42,7 @@ export function useCoauthorActions(chatId: number, setChat: Dispatch<SetStateAct
             const { step, proposals } = data as unknown as CoauthorStepEvent;
             setLive((items) => upsertLiveStep(items, step));
             // Правка видна в карточках сразу; кнопки решений заблокированы до конца хода (busy).
-            if (proposals) setChat((prev) => prev && { ...prev, proposals });
+            if (streamProposals && proposals) setChat((prev) => prev && { ...prev, proposals });
             break;
           }
           case SSE_EVENTS.done:
@@ -83,6 +83,16 @@ export function useCoauthorActions(chatId: number, setChat: Dispatch<SetStateAct
     }
   };
 
+  const rewrite = async (input: CoauthorRewriteInput): Promise<boolean> => {
+    setSendingText(input.text);
+    try {
+      // Пока замена не сохранена, не подмешиваем её предложения в исходную историю.
+      return await runTurn(`/coauthor/${chatId}/rewrite`, input, false);
+    } finally {
+      setSendingText(null);
+    }
+  };
+
   const answer = async (input: CoauthorAnswerInput) => {
     setAnswering(true);
     try {
@@ -110,5 +120,5 @@ export function useCoauthorActions(chatId: number, setChat: Dispatch<SetStateAct
     }
   };
 
-  return { send, sendingText, live, answer, answering, review, reviewing };
+  return { send, rewrite, sendingText, live, answer, answering, review, reviewing };
 }

@@ -1,5 +1,6 @@
 import type { CoauthorFeedItem, CoauthorStep } from "@tg-rp-bot/shared";
 import { ASK_USER_DECLINED_ANSWER, parseAskUserArguments } from "../../cards/generation/ask-user-tool.js";
+import { proposalIdsInResult } from "./budget.js";
 import { isAutoListCall } from "./card-context/index.js";
 import type { CoauthorState } from "./state.js";
 import { callSteps } from "./steps.js";
@@ -64,17 +65,8 @@ export function buildFeed(state: CoauthorState): CoauthorFeedItem[] {
 
     const edits: string[] = [];
     for (const call of m.toolCalls) {
-      if (call.function.name === EDIT_BLOCK_TOOL_NAME) {
-        const id = parseJson(results.get(call.id))?.proposal_id;
-        if (typeof id === "string") edits.push(id);
-        continue;
-      }
-      if (call.function.name === APPLY_PATCH_TOOL_NAME) {
-        const proposals = parseJson(results.get(call.id))?.proposals;
-        if (!Array.isArray(proposals)) continue;
-        for (const p of proposals as Array<{ proposal_id?: unknown }>) {
-          if (typeof p.proposal_id === "string") edits.push(p.proposal_id);
-        }
+      if (call.function.name === EDIT_BLOCK_TOOL_NAME || call.function.name === APPLY_PATCH_TOOL_NAME) {
+        edits.push(...proposalIdsInResult(results.get(call.id) ?? "{}"));
         continue;
       }
       if (call.function.name !== ASK_USER_TOOL_NAME) continue;

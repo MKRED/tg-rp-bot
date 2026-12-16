@@ -4,6 +4,7 @@ import {
   modelSupportsImages,
   SSE_EVENTS,
   type CoauthorAnswerInput,
+  type CoauthorRewriteInput,
   type CoauthorStep,
   type CoauthorStepEvent,
   type CoauthorStreamError,
@@ -29,6 +30,8 @@ import { CoauthorService, refuse } from "./coauthor.service.js";
 import { clearTurnProgress, dropRunningTurnSteps, recordTurnStep, startTurnProgress } from "./turn-progress.js";
 import { dropOrphanedProposals } from "./turn/proposals.js";
 import { askUserResult, resolvePendingQuestions } from "./turn/questions.js";
+import { rewriteMessage } from "./turn/rewrite.js";
+import type { CoauthorCardData } from "./turn/prompt.js";
 import type { CoauthorState } from "./turn/state.js";
 import { runCoauthorTurn } from "./turn/turn-loop.js";
 
@@ -79,6 +82,12 @@ export class CoauthorTurnService {
     });
   }
 
+  rewrite(userId: string, chatId: number, input: CoauthorRewriteInput): Promise<Observable<MessageEvent>> {
+    return this.turn(userId, chatId, (state, cards) => {
+      if (!rewriteMessage(state, cards, input)) throw refuse(409, "history_changed");
+    });
+  }
+
   /** Ответ на вопросы ИИ — ход продолжается с того же места. */
   answer(userId: string, chatId: number, input: CoauthorAnswerInput): Promise<Observable<MessageEvent>> {
     return this.turn(userId, chatId, (state) => {
@@ -92,7 +101,7 @@ export class CoauthorTurnService {
   private async turn(
     userId: string,
     chatId: number,
-    prepare: (state: CoauthorState) => void,
+    prepare: (state: CoauthorState, cards: CoauthorCardData[]) => void,
   ): Promise<Observable<MessageEvent>> {
     if (!tryLockChat(chatId)) throw refuse(409, "busy");
     clearTurnError(chatId);
@@ -109,7 +118,7 @@ export class CoauthorTurnService {
   }
 
   /** Всё, что может отказать без вызова модели. Нет ключа — тоже здесь: иначе ошибка пришла бы уже из потока. */
-  private async prepare(userId: string, chatId: number, prepare: (state: CoauthorState) => void) {
+  private async prepare(userId: string, chatId: number, prepare: (state: CoauthorState, cards: CoauthorCardData[]) => void) {
     const chat = found(await this.repository.findOne(userId, chatId));
     if (chat.presetId == null) throw refuse(400, "preset_required");
     const preset = await this.presets.findOne(userId, chat.presetId);
@@ -118,7 +127,7 @@ export class CoauthorTurnService {
     if (cards.length === 0) throw refuse(400, "no_cards");
 
     const state = structuredClone(chat.state);
-    prepare(state);
+    prepare(state, cards);
     dropOrphanedProposals(state, cards);
 
     const apiKey = await this.llmSettings.getDecryptedApiKey(userId);

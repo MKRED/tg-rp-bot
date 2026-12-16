@@ -38,6 +38,32 @@
   color: var(--mantine-primary-color-contrast);
 }
 
+.editable {
+  position: relative;
+  width: fit-content;
+  min-height: rem(44px);
+  padding-right: rem(44px);
+}
+
+.editButton {
+  position: absolute;
+  top: 0;
+  right: 0;
+  border-top-right-radius: inherit;
+  border-bottom-right-radius: inherit;
+  outline-offset: -3px;
+
+  &:disabled {
+    background: transparent;
+    color: inherit;
+    opacity: 0.35;
+  }
+
+  &:not(:hover, :active, :focus-visible) svg {
+    opacity: 0.7;
+  }
+}
+
 .assistant {
   border-bottom-left-radius: var(--mantine-radius-xs);
   background: var(--mantine-color-body);

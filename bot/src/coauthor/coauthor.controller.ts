@@ -3,7 +3,7 @@ import { METHOD_METADATA } from "@nestjs/common/constants.js";
 import { CurrentUser } from "../auth/current-user.decorator.js";
 import { CoauthorTurnService } from "./coauthor-turn.service.js";
 import { CoauthorService } from "./coauthor.service.js";
-import { CoauthorAnswerDto, CoauthorBlockDto, CoauthorMessageDto, CoauthorReviewDto } from "./dto/coauthor-actions.dto.js";
+import { CoauthorAnswerDto, CoauthorBlockDto, CoauthorMessageDto, CoauthorReviewDto, CoauthorRewriteDto } from "./dto/coauthor-actions.dto.js";
 import { CoauthorChatInputDto } from "./dto/coauthor-chat-input.dto.js";
 
 /** Штатный @Sse на POST: webapp стримит через POST + fetch, тело несёт сообщение или ответы. */
@@ -52,6 +52,12 @@ export class CoauthorController {
   @HttpCode(200)
   send(@CurrentUser() userId: string, @Param("id", ParseIntPipe) id: number, @Body() body: CoauthorMessageDto) {
     return this.turns.send(userId, id, body.text);
+  }
+
+  @Sse(":id/rewrite", POST)
+  @HttpCode(200)
+  rewrite(@CurrentUser() userId: string, @Param("id", ParseIntPipe) id: number, @Body() input: CoauthorRewriteDto) {
+    return this.turns.rewrite(userId, id, input);
   }
 
   /** Ответ на вопросы ИИ — ход продолжается. */

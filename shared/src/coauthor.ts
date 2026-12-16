@@ -185,6 +185,8 @@ export type CoauthorFeedItem =
 
 /** Полный чат соавтора (GET /coauthor/:id и ответы всех действий). */
 export interface CoauthorChat {
+  /** Отпечаток сохранённой переписки для проверки перед заменой её продолжения. */
+  historyRevision: string;
   id: number;
   name: string;
   cardIds: number[];
@@ -235,6 +237,12 @@ export interface CoauthorMessageInput {
   text: string;
 }
 
+/** Повторная отправка обычного сообщения с заменой продолжения чата. */
+export interface CoauthorRewriteInput extends CoauthorMessageInput {
+  turnIndex: number;
+  historyRevision: string;
+}
+
 /** Тело POST /coauthor/:id/answer — ответы на вопросы ИИ по порядку или отказ. */
 export type CoauthorAnswerInput = { skipped: true; note?: string } | { skipped: false; answers: string[]; note?: string };
 
@@ -260,6 +268,7 @@ export type CoauthorError =
   | "preset_required"
   | "no_cards"
   | "no_pending_question"
+  | "history_changed"
   | "answers_mismatch"
   | "turn_failed";
 

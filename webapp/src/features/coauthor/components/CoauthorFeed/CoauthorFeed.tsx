@@ -1,10 +1,12 @@
-import { Loader, Text } from "@mantine/core";
+import { ActionIcon, Loader, Text } from "@mantine/core";
 import { motion } from "framer-motion";
-import { useEffect, useRef } from "react";
+import { Pencil } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { EditMessageModal } from "./EditMessageModal";
 import { PendingQuestions } from "./PendingQuestions";
 import { MOTION_TRANSITION } from "../../../../shared/theme/motion";
 import { liveShowsActivity, type LiveItem } from "../../lib/liveTurn";
-import type { CoauthorAnswerInput, CoauthorChat } from "../../types/coauthor";
+import type { CoauthorAnswerInput, CoauthorChat, CoauthorRewriteInput } from "../../types/coauthor";
 import { AnsweredQuestions } from "./AnsweredQuestions";
 import { EditsChip } from "./EditsChip";
 import { EmptyChat } from "./EmptyChat";
@@ -21,13 +23,24 @@ interface CoauthorFeedProps {
   live: LiveItem[];
   /** ИИ сейчас работает (своя отправка, ответ на вопросы или ход, начатый до обновления страницы). */
   thinking: boolean;
+  editingDisabled: boolean;
+  onRewrite: (input: CoauthorRewriteInput) => Promise<boolean>;
   onAnswer: (input: CoauthorAnswerInput) => Promise<void>;
   onOpenCard: (cardId: number) => void;
   onSuggest: (text: string) => void;
 }
 
 /** Лента чата соавтора — единственное, что здесь прокручивается. Держится у низа при новых сообщениях. */
-export function CoauthorFeed({ chat, sendingText, live, thinking, onAnswer, onOpenCard, onSuggest }: CoauthorFeedProps) {
+export function CoauthorFeed({
+  chat, sendingText, live, thinking, editingDisabled, onRewrite, onAnswer, onOpenCard, onSuggest,
+}: CoauthorFeedProps) {
+  const [edit, setEdit] = useState<{ index: number; text: string; historyRevision: string }>();
+  const rewriting = edit && sendingText !== null && edit.historyRevision === chat.historyRevision;
+  const submitEdit = async (text: string) => {
+    if (!edit || editingDisabled) return;
+    const turnIndex = chat.feed.slice(0, edit.index).filter((item) => item.kind === "user").length;
+    if (await onRewrite({ text, turnIndex, historyRevision: edit.historyRevision })) setEdit(undefined);
+  };
   const endRef = useRef<HTMLDivElement>(null);
   const firstScroll = useRef(true);
   // Каждое слагаемое — отдельно: ответ ИИ приходит в том же коммите, где пропадают отправленное
@@ -55,12 +68,36 @@ export function CoauthorFeed({ chat, sendingText, live, thinking, onAnswer, onOp
 
   return (
     <div className={styles.feed}>
+      {edit && (
+        <EditMessageModal
+          initialText={edit.text}
+          opened={!rewriting}
+          disabled={editingDisabled}
+          onCancel={() => setEdit(undefined)}
+          onSubmit={submitEdit}
+        />
+      )}
       <div className={styles.inner}>
         {chat.feed.map((item, i) => {
           let node;
           switch (item.kind) {
             case "user":
-              node = <div className={styles.user}>{item.text}</div>;
+              node = (
+                <div className={`${styles.user} ${styles.editable}`}>
+                  {item.text}
+                  <ActionIcon
+                    variant="subtle"
+                    color="var(--mantine-primary-color-contrast)"
+                    className={styles.editButton}
+                    size="xl"
+                    aria-label="Редактировать сообщение"
+                    disabled={editingDisabled}
+                    onClick={() => setEdit({ index: i, text: item.text, historyRevision: chat.historyRevision })}
+                  >
+                    <Pencil size={16} />
+                  </ActionIcon>
+                </div>
+              );
               break;
             case "assistant":
               node = (
@@ -85,7 +122,13 @@ export function CoauthorFeed({ chat, sendingText, live, thinking, onAnswer, onOp
               break;
           }
           return (
-            <motion.div key={i} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={MOTION_TRANSITION}>
+            <motion.div
+              key={i}
+              hidden={rewriting && i >= edit.index}
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={MOTION_TRANSITION}
+            >
               {node}
             </motion.div>
           );

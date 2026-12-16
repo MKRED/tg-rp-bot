@@ -6,6 +6,7 @@ const MESSAGES: Record<string, string> = {
   preset_required: "Выберите пресет ИИ в настройках чата",
   no_cards: "В чате нет карточек — добавьте их в настройках",
   no_pending_question: "Вопросы уже неактуальны",
+  history_changed: "Переписка изменилась. Обновите чат и выберите сообщение заново.",
   answers_mismatch: "Не удалось отправить ответы",
   turn_failed: "ИИ не смог ответить — попробуйте ещё раз",
 } satisfies Record<CoauthorError, string>;

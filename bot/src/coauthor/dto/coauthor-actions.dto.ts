@@ -4,9 +4,10 @@ import {
   type CoauthorBlockInput,
   type CoauthorMessageInput,
   type CoauthorReviewInput,
+  type CoauthorRewriteInput,
 } from "@tg-rp-bot/shared";
 import { Transform } from "class-transformer";
-import { ArrayMinSize, IsArray, IsBoolean, IsInt, IsNotEmpty, IsOptional, IsString, MaxLength, ValidateIf } from "class-validator";
+import { ArrayMinSize, IsArray, IsBoolean, IsInt, IsNotEmpty, IsOptional, IsString, Matches, MaxLength, Min, ValidateIf } from "class-validator";
 
 /** Тело POST /api/coauthor/:id/messages. */
 export class CoauthorMessageDto implements CoauthorMessageInput {
@@ -15,6 +16,15 @@ export class CoauthorMessageDto implements CoauthorMessageInput {
   @IsNotEmpty({ message: "text is required" })
   @MaxLength(COAUTHOR_MESSAGE_MAX_LENGTH, { message: "text is too long" })
   text!: string;
+}
+
+export class CoauthorRewriteDto extends CoauthorMessageDto implements CoauthorRewriteInput {
+  @IsInt()
+  @Min(0)
+  turnIndex!: number;
+
+  @Matches(/^[a-f0-9]{64}$/)
+  historyRevision!: string;
 }
 
 /** Тело POST /api/coauthor/:id/answer — как у ответа на вопросы генерации карточки, без categoryId. */

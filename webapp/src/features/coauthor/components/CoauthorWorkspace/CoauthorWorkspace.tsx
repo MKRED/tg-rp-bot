@@ -29,7 +29,7 @@ export function CoauthorWorkspace({ chat, setChat, onSettings }: CoauthorWorkspa
   const inputRef = useRef<CoauthorInputHandle>(null);
   const [tab, setTab] = useState<CoauthorTab>("chat");
   const [selectedCardId, setSelectedCardId] = useState(chat.cards[0]?.id ?? 0);
-  const { send, sendingText, live, answer, answering, review, reviewing } = useCoauthorActions(chat.id, setChat);
+  const { send, rewrite, sendingText, live, answer, answering, review, reviewing } = useCoauthorActions(chat.id, setChat);
 
   // Ход, который мы застали идущим (страницу обновили посреди него), упал — узнаём из lastError после
   // опроса. Только на переходе running → нет: ошибку своей отправки уже показал тост, а старая ошибка
@@ -100,6 +100,8 @@ export function CoauthorWorkspace({ chat, setChat, onSettings }: CoauthorWorkspa
             sendingText={sendingText}
             live={live}
             thinking={thinking}
+            onRewrite={rewrite}
+            editingDisabled={busy || saving}
             onAnswer={answer}
             onOpenCard={openCard}
             onSuggest={(text) => inputRef.current?.setDraft(`${text}. `)}

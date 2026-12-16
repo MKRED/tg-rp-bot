@@ -22,15 +22,38 @@ export function callsInTurn(messages: StoredMessage[], name: string): number {
   return count;
 }
 
-/** Сколько правок блоков результат вызова создал: edit_block — proposal_id, apply_patch — proposals[]. */
-export function editsInResult(content: string): number {
+/** В одном результате edit_block одна правка, в apply_patch их может быть несколько. */
+export function proposalIdsInResult(content: string): string[] {
   try {
     const parsed = JSON.parse(content) as { proposal_id?: unknown; proposals?: unknown };
-    if (Array.isArray(parsed.proposals)) return parsed.proposals.length;
-    return typeof parsed.proposal_id === "string" ? 1 : 0;
+    if (Array.isArray(parsed.proposals)) {
+      return parsed.proposals.flatMap((p) => typeof p?.proposal_id === "string" ? [p.proposal_id] : []);
+    }
+    return typeof parsed.proposal_id === "string" ? [parsed.proposal_id] : [];
   } catch {
-    return 0;
+    return [];
   }
+}
+
+/** Идём по протоколу по порядку — id вызова может повториться в другом раунде.
+ * На паузе ask_user результаты последнего раунда ещё не добавлены в messages.
+ */
+export function proposalIdsInHistory(messages: StoredMessage[], pendingResults?: Record<string, string>): string[] {
+  const ids: string[] = [];
+  const editCalls = new Set<string>();
+  for (const m of messages) {
+    if ("toolCalls" in m) {
+      editCalls.clear();
+      for (const c of m.toolCalls) {
+        if (c.function.name === EDIT_BLOCK_TOOL_NAME || c.function.name === APPLY_PATCH_TOOL_NAME) editCalls.add(c.id);
+      }
+    }
+    if (m.role === "tool" && editCalls.has(m.toolCallId)) ids.push(...proposalIdsInResult(m.content));
+  }
+  for (const [id, result] of Object.entries(pendingResults ?? {})) {
+    if (editCalls.has(id)) ids.push(...proposalIdsInResult(result));
+  }
+  return ids;
 }
 
 /**
@@ -38,17 +61,7 @@ export function editsInResult(content: string): number {
  * битый патч съел бы бюджет, заданный пользователем, — от зацикливания на ошибках защищает лимит раундов.
  */
 export function editsInTurn(messages: StoredMessage[]): number {
-  const turn = currentTurn(messages);
-  const editCalls = new Set<string>();
-  for (const m of turn) {
-    if (!("toolCalls" in m)) continue;
-    for (const c of m.toolCalls) {
-      if (c.function.name === EDIT_BLOCK_TOOL_NAME || c.function.name === APPLY_PATCH_TOOL_NAME) editCalls.add(c.id);
-    }
-  }
-  let count = 0;
-  for (const m of turn) if (m.role === "tool" && editCalls.has(m.toolCallId)) count += editsInResult(m.content);
-  return count;
+  return proposalIdsInHistory(currentTurn(messages)).length;
 }
 
 /**

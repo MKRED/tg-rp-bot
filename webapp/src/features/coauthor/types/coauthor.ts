@@ -10,6 +10,7 @@ export type {
   CoauthorFeedItem,
   CoauthorProposal,
   CoauthorReviewResult,
+  CoauthorRewriteInput,
   CoauthorStep,
   CoauthorStepEvent,
   CoauthorStreamError,

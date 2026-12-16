@@ -4,6 +4,7 @@ import { orderedCards, toCardData, toCardView } from "./card-data.js";
 import type { CoauthorChatRecord } from "./coauthor.repository.js";
 import type { TurnProgress } from "./turn-progress.js";
 import { visibleHistory } from "./turn/card-context/index.js";
+import { historyRevision } from "./turn/rewrite.js";
 import { buildFeed } from "./turn/feed.js";
 
 /**
@@ -29,6 +30,7 @@ export function toChatView(
   );
   return {
     id: record.id,
+    historyRevision: historyRevision(record.state),
     name: record.name,
     cardIds: record.cardIds,
     cards: visible.map(toCardView),
