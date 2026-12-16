@@ -1,4 +1,4 @@
-import { Group, Popover, Progress, RingProgress, Text, UnstyledButton } from "@mantine/core";
+import { ActionIcon, Group, Popover, Progress, RingProgress, Text } from "@mantine/core";
 import { tokenBudget } from "../../../../shared/text/token-budget";
 import type { CoauthorChat } from "../../types/coauthor";
 import styles from "./CoauthorHeader.module.css";
@@ -21,10 +21,16 @@ export function HistoryUsage({ usage, hasPreset }: { usage: CoauthorChat["histor
   return (
     <Popover position="bottom-end" width="min(300px, 90vw)" withArrow shadow="md">
       <Popover.Target>
-        <UnstyledButton className={styles.usage} aria-label={`Контекст истории: ${label}`}>
+        <ActionIcon
+          variant="subtle"
+          color="gray"
+          size="xl"
+          classNames={{ root: styles.usage, icon: styles.usageContent }}
+          aria-label={`Контекст истории: ${label}`}
+        >
           {limit !== null && <RingProgress size={22} thickness={3} sections={[{ value: pct, color }]} aria-hidden />}
           {label}
-        </UnstyledButton>
+        </ActionIcon>
       </Popover.Target>
       <Popover.Dropdown>
         <Text size="sm" fw={600} mb="xs">Контекст истории · токены</Text>

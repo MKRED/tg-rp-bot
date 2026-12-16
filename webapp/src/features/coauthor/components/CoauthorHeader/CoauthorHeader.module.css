@@ -35,22 +35,20 @@
 }
 
 .usage {
-  display: inline-flex;
-  align-items: center;
   flex: none;
-  gap: 4px;
-  min-height: 44px;
-  min-width: 44px;
-  justify-content: center;
+  width: auto;
   padding-inline: 4px;
-  border-radius: var(--mantine-radius-md);
+
+  &[aria-expanded="true"] {
+    background-color: var(--ai-hover);
+    color: var(--ai-hover-color, var(--ai-color));
+  }
+}
+
+.usageContent {
+  gap: 4px;
   font-size: var(--mantine-font-size-xs);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-
-  &:hover,
-  &[aria-expanded="true"] {
-    background: var(--mantine-color-default-hover);
-  }
 }
