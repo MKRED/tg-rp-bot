@@ -24,13 +24,13 @@ import {
   LEGACY_GET_CARDS_TOOL_NAME,
   LIST_CARDS_TOOL,
 } from "./tools.js";
-import { COAUTHOR_HISTORY_TOKEN_BUDGET } from "./trim.js";
 
 export interface CoauthorTurnParams {
   /** Responses API: картинки разрешены и в результатах инструментов, не только в user-сообщениях. */
   llm: ResponsesCompleter;
   baseOptions: Omit<ResponsesRequestOptions, "input" | "tools" | "toolChoice">;
   customPrompt: string;
+  historyTokenBudget: number | null;
   cards: CoauthorCardData[];
   /** Меняется на месте: сюда дописываются сообщения хода, правки и пауза. */
   state: CoauthorState;
@@ -68,7 +68,7 @@ export type CoauthorTurnOutcome = "done" | "questions";
  * Модель всегда стримится: edit_block несёт весь текст блока, и шаг виден, пока он пишется, а не после.
  */
 export async function runCoauthorTurn(params: CoauthorTurnParams): Promise<CoauthorTurnOutcome> {
-  const { llm, baseOptions, customPrompt, cards, state, limits, webSearch, maxSearchRounds, withImages } = params;
+  const { llm, baseOptions, customPrompt, historyTokenBudget, cards, state, limits, webSearch, maxSearchRounds, withImages } = params;
   const { userId } = baseOptions;
   const t0 = Date.now();
 
@@ -83,12 +83,12 @@ export async function runCoauthorTurn(params: CoauthorTurnParams): Promise<Coaut
     }
   };
 
-  openTurnWithCardList(state, cards);
+  openTurnWithCardList(state, cards, historyTokenBudget);
 
   for (let round = 1; ; round++) {
     // Какие карточки модель видит прочитанными — по той же обрезанной истории, что уйдёт в запрос, и до
     // вызовов этого раунда: прочитанное сейчас она увидит только в следующем.
-    const loaded = loadedCardIds(visibleHistory(state.messages, cards, state.proposals, COAUTHOR_HISTORY_TOKEN_BUDGET).cardResults);
+    const loaded = loadedCardIds(visibleHistory(state.messages, cards, state.proposals, historyTokenBudget).cardResults);
     const searchesUsed = callsInTurn(state.messages, WEB_SEARCH_TOOL_NAME);
     const tools: ResponsesTool[] =
       round < limits.maxRounds
@@ -110,7 +110,7 @@ export async function runCoauthorTurn(params: CoauthorTurnParams): Promise<Coaut
           cards,
           proposals: state.proposals,
           history: state.messages,
-          historyTokenBudget: COAUTHOR_HISTORY_TOKEN_BUDGET,
+          historyTokenBudget,
           limits,
           withImages,
         }),

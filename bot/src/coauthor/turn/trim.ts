@@ -1,8 +1,6 @@
+import type { CoauthorChat } from "@tg-rp-bot/shared";
 import { countTokens } from "../../utils/tokens.js";
 import type { StoredMessage } from "./state.js";
-
-/** Сколько токенов истории переписки уходит модели (без системного промпта и карточек). */
-export const COAUTHOR_HISTORY_TOKEN_BUDGET = 40_000;
 
 function messageTokens(message: StoredMessage): number {
   if (message.role === "tool") return countTokens(message.content);
@@ -21,24 +19,36 @@ function messageTokens(message: StoredMessage): number {
  */
 export function trimHistory(
   messages: StoredMessage[],
-  budget: number,
+  budget: number | null,
   /** Свой размер сообщения в токенах — для результатов, которые модели уходят не тем текстом, что хранится. */
   sizeOf?: (message: StoredMessage) => number | undefined,
-): StoredMessage[] {
+): { history: StoredMessage[]; historyUsage: CoauthorChat["historyUsage"] } {
   const turns: StoredMessage[][] = [];
   for (const message of messages) {
     if (message.role === "user") turns.push([message]);
     else turns.at(-1)?.push(message);
   }
 
-  const kept: StoredMessage[][] = [];
-  let total = 0;
-  for (let i = turns.length - 1; i >= 0; i--) {
-    const turn = turns[i]!;
-    const tokens = turn.reduce((sum, m) => sum + (sizeOf?.(m) ?? messageTokens(m)), 0);
-    if (kept.length > 0 && total + tokens > budget) break;
-    kept.unshift(turn);
-    total += tokens;
+  const cost = (turn: StoredMessage[]) =>
+    turn.reduce((sum, m) => sum + (sizeOf?.(m) ?? messageTokens(m)), 0);
+  let used = 0;
+  let start = turns.length;
+  while (start > 0) {
+    const tokens = cost(turns[start - 1]!);
+    if (budget !== null && start < turns.length && used + tokens > budget) break;
+    used += tokens;
+    start--;
   }
-  return kept.flat();
+  return {
+    history: turns.slice(start).flat(),
+    historyUsage: {
+      used,
+      limit: budget,
+      omittedTurns: start,
+      // В каждом раунде модели нужно только окно. Старые ходы считаем лишь для интерфейса.
+      get total() {
+        return turns.slice(0, start).reduce((sum, turn) => sum + cost(turn), used);
+      },
+    },
+  };
 }

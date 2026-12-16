@@ -199,6 +199,8 @@ export interface CoauthorChat {
   maxRounds: number;
   maxEdits: number;
   maxQuestions: number;
+  /** Текущая оценка окна истории Соавтора. Лимит берётся из пресета, null — без ограничения. */
+  historyUsage: { total: number; used: number; limit: number | null; omittedTurns: number };
   feed: CoauthorFeedItem[];
   proposals: CoauthorProposal[];
   /** Идёт ход ИИ — после обновления страницы клиент опрашивает чат, пока флаг не снимется. */

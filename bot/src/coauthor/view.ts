@@ -1,8 +1,9 @@
 import type { CoauthorChat, CoauthorFeedItem } from "@tg-rp-bot/shared";
 import type { Card } from "../db/schema.js";
-import { orderedCards, toCardView } from "./card-data.js";
+import { orderedCards, toCardData, toCardView } from "./card-data.js";
 import type { CoauthorChatRecord } from "./coauthor.repository.js";
 import type { TurnProgress } from "./turn-progress.js";
+import { visibleHistory } from "./turn/card-context/index.js";
 import { buildFeed } from "./turn/feed.js";
 
 /**
@@ -15,6 +16,7 @@ import { buildFeed } from "./turn/feed.js";
 export function toChatView(
   record: CoauthorChatRecord,
   cards: Card[],
+  historyTokenBudget: number | null,
   running: boolean,
   lastError?: string,
   progress?: TurnProgress,
@@ -22,6 +24,9 @@ export function toChatView(
   const visible = orderedCards(record.cardIds, cards);
   const visibleIds = new Set(visible.map((c) => c.id));
   const state = progress?.state ?? record.state;
+  const { historyUsage } = visibleHistory(
+    state.messages, visible.map(toCardData), state.proposals, historyTokenBudget,
+  );
   return {
     id: record.id,
     name: record.name,
@@ -34,6 +39,7 @@ export function toChatView(
     maxRounds: record.maxRounds,
     maxEdits: record.maxEdits,
     maxQuestions: record.maxQuestions,
+    historyUsage: { ...historyUsage },
     feed: progress ? withoutCurrentSteps(buildFeed(state)) : buildFeed(state),
     proposals: state.proposals.filter((p) => visibleIds.has(p.cardId)),
     running,

@@ -52,6 +52,7 @@ const params = (llm: ResponsesCompleter, opts: { state?: State; cards?: CardData
   return {
     llm,
     baseOptions: { userId: "u" },
+    historyTokenBudget: 10_000,
     customPrompt: "",
     cards: open,
     state,
@@ -63,6 +64,16 @@ const params = (llm: ResponsesCompleter, opts: { state?: State; cards?: CardData
 };
 
 describe("runCoauthorTurn", () => {
+  it.each([1, null])("применяет бюджет %s к запросу и отметке о чтении карточки", async (historyTokenBudget) => {
+    const { llm, requests } = fakeLlm([{ content: "Done.", model: "m" }]);
+    const p = params(llm);
+    await runCoauthorTurn({ ...p, historyTokenBudget });
+    const input = JSON.stringify(requests[0]!.input);
+    expect(input.includes("Read.")).toBe(historyTokenBudget === null);
+    const list = toolResult(p.state, "list_cards_auto_2");
+    expect(list.cards[0].read ?? false).toBe(historyTokenBudget === null);
+  });
+
   it("свой стиль работы не переопределяется описаниями инструментов, поиск расходуется на всё сообщение", async () => {
     const { llm, requests } = fakeLlm([
       { content: "", model: "m", toolCalls: [call("s1", "web_search", { query: "Elena" })] },

@@ -1,7 +1,6 @@
 import type { CoauthorState } from "../state.js";
 import type { CoauthorCardData } from "../prompt.js";
 import { LIST_CARDS_TOOL_NAME } from "../tools.js";
-import { COAUTHOR_HISTORY_TOKEN_BUDGET } from "../trim.js";
 import { renderCardList } from "./render.js";
 import { loadedCardIds } from "./replay.js";
 import { visibleHistory } from "./visible.js";
@@ -19,9 +18,9 @@ export const isAutoListCall = (callId: string): boolean => callId.startsWith(AUT
  * По той же причине «прочитано» считается один раз — на начало хода — и дальше не меняется.
  * Продолжение хода после ответа на вопросы — не начало: последнее сообщение там не user.
  */
-export function openTurnWithCardList(state: CoauthorState, cards: CoauthorCardData[]): void {
+export function openTurnWithCardList(state: CoauthorState, cards: CoauthorCardData[], historyTokenBudget: number | null): void {
   if (state.messages.at(-1)?.role !== "user") return;
-  const loaded = loadedCardIds(visibleHistory(state.messages, cards, state.proposals, COAUTHOR_HISTORY_TOKEN_BUDGET).cardResults);
+  const loaded = loadedCardIds(visibleHistory(state.messages, cards, state.proposals, historyTokenBudget).cardResults);
   const id = `${AUTO_LIST_CALL_PREFIX}${state.messages.filter((m) => m.role === "user").length}`;
   state.messages.push(
     {

@@ -1,19 +1,11 @@
 import { Injectable } from "@nestjs/common";
 import type { ChatStats } from "@tg-rp-bot/shared";
 import { buildMessages, DEFAULT_RP_PROMPT_ORDER } from "../../prompt/promptBuilder/index.js";
-import type { GenerationPreset } from "../../db/schema.js";
+import { contextLimitOf } from "../../presets/context-limit.js";
 import { countTokens } from "../../utils/index.js";
 import { ChatContextService } from "../chat-context.service.js";
 import { ImpersonationsRepository } from "../impersonations/impersonations.repository.js";
 import { ChatStatsRepository } from "./chat-stats.repository.js";
-
-/**
- * Знаменатель полосы загрузки контекста: окно пресета; безграничный контекст, незаданный размер или
- * нет пресета → null (полоса покажет «∞»).
- */
-export function contextLimitOf(preset: Pick<GenerationPreset, "contextUnlimited" | "contextSize"> | null): number | null {
-  return preset?.contextUnlimited ? null : (preset?.contextSize ?? null);
-}
 
 /** Статистика чата для экрана настроек (токены, лимит контекста, число вариантов impersonate). */
 @Injectable()

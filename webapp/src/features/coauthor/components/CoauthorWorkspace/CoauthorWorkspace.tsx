@@ -86,6 +86,8 @@ export function CoauthorWorkspace({ chat, setChat, onSettings }: CoauthorWorkspa
       <CoauthorHeader
         name={chat.name}
         cardCount={chat.cards.length}
+        historyUsage={chat.historyUsage}
+        hasPreset={chat.presetId != null}
         pendingCount={pendingProposals(chat).length}
         tab={tab}
         onTab={setTab}
@@ -98,8 +100,7 @@ export function CoauthorWorkspace({ chat, setChat, onSettings }: CoauthorWorkspa
             sendingText={sendingText}
             live={live}
             thinking={thinking}
-            answering={answering}
-            onAnswer={(input) => void answer(input)}
+            onAnswer={answer}
             onOpenCard={openCard}
             onSuggest={(text) => inputRef.current?.setDraft(`${text}. `)}
           />

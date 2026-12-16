@@ -84,8 +84,8 @@ describe("openTurnWithCardList", () => {
   it("после сообщения пользователя дописывает list_cards один раз", () => {
     const state = emptyCoauthorState();
     state.messages.push({ role: "user", content: "Hi" });
-    openTurnWithCardList(state, [elena]);
-    openTurnWithCardList(state, [elena]);
+    openTurnWithCardList(state, [elena], 1000);
+    openTurnWithCardList(state, [elena], 1000);
     expect(state.messages.map((m) => m.role)).toEqual(["user", "assistant", "tool"]);
     const list = JSON.parse((state.messages[2] as { content: string }).content);
     expect(list.cards[0]).toMatchObject({ card_id: 1, name: "Elena", blocks: [{ block_id: "fears", written: true }] });
@@ -95,7 +95,7 @@ describe("openTurnWithCardList", () => {
   it("помечает карточки, актуальный результат get_card которых уже в разговоре", () => {
     const state = emptyCoauthorState();
     state.messages.push({ role: "user", content: "a" }, ...read("g1", 1, renderCard(elena, [])), { role: "user", content: "b" });
-    openTurnWithCardList(state, [elena, mira]);
+    openTurnWithCardList(state, [elena, mira], 1000);
     const list = JSON.parse((state.messages.at(-1) as { content: string }).content);
     expect(list.cards.map((c: { read?: boolean }) => c.read ?? false)).toEqual([true, false]);
   });
@@ -113,10 +113,14 @@ describe("visibleHistory", () => {
     ];
     // Решение пользователя по правке после чтения — карточка устарела, модели уйдёт заглушка.
     const visible = visibleHistory(history, [big], [proposal("rejected")], 1000);
+    expect(visible.historyUsage.omittedTurns).toBe(0);
+    expect(visible.historyUsage.used).toBeLessThan(1000);
     expect(visible.history[0]).toMatchObject({ role: "user", content: "early question" });
     expect(visible.cardResults.get("g1")?.kind).toBe("stub");
     // Актуальная карточка того же размера в бюджет не влезает — прошлый ход срезан, чтения в окне нет.
     const fresh = visibleHistory(history, [big], [], 1000);
+    expect(fresh.historyUsage.total).toBeGreaterThan(1000);
+    expect(fresh.historyUsage).toMatchObject({ used: 1, limit: 1000, omittedTurns: 1 });
     expect(fresh.history[0]).toMatchObject({ content: "now" });
     expect(fresh.cardResults.size).toBe(0);
   });

@@ -13,6 +13,7 @@ import { tryLockCard, unlockCard } from "../cards/card-lock.js";
 import { CardsRepository } from "../cards/cards.repository.js";
 import { found } from "../common/found.js";
 import logger from "../logger.js";
+import { contextLimitOf } from "../presets/context-limit.js";
 import { PresetsRepository } from "../presets/presets.repository.js";
 import { orderedCards, toCardData } from "./card-data.js";
 import { getTurnError, isChatLocked, tryLockChat, unlockChat } from "./chat-lock.js";
@@ -163,8 +164,11 @@ export class CoauthorService {
 
   /** Чат для клиента — с карточками в текущем состоянии. */
   async view(userId: string, chat: CoauthorChatRecord): Promise<CoauthorChat> {
-    const cards = await this.cards.findMany(userId, chat.cardIds);
-    return toChatView(chat, cards, isChatLocked(chat.id), getTurnError(chat.id), getTurnProgress(chat.id));
+    const [cards, preset] = await Promise.all([
+      this.cards.findMany(userId, chat.cardIds),
+      chat.presetId == null ? null : this.presets.findOne(userId, chat.presetId),
+    ]);
+    return toChatView(chat, cards, contextLimitOf(preset), isChatLocked(chat.id), getTurnError(chat.id), getTurnProgress(chat.id));
   }
 
   private async withLock<T>(id: number, work: () => Promise<T>): Promise<T> {

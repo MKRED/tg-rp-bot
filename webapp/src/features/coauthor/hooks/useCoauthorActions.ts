@@ -66,7 +66,7 @@ export function useCoauthorActions(chatId: number, setChat: Dispatch<SetStateAct
     }
     if (finished) return true;
     // В обоих оставшихся случаях показанное устарело: упавший ход не сохранился, а оборванный ещё идёт.
-    getCoauthorChat(chatId)
+    await getCoauthorChat(chatId)
       .then((res) => setChat(res.chat))
       .catch((err) => console.error("Failed to reload coauthor chat", err));
     if (failure === undefined) return true;

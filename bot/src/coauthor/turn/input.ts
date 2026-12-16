@@ -9,7 +9,7 @@ export interface CoauthorInputParams {
   cards: CoauthorCardData[];
   proposals: CoauthorProposal[];
   history: StoredMessage[];
-  historyTokenBudget: number;
+  historyTokenBudget: number | null;
   limits: CoauthorTurnLimits;
   withImages?: boolean;
 }

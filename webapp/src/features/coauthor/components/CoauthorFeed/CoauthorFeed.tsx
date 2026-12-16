@@ -1,7 +1,7 @@
 import { Loader, Text } from "@mantine/core";
 import { motion } from "framer-motion";
 import { useEffect, useRef } from "react";
-import { AskUserQuestionsCarousel } from "../../../../shared/components/AskUserQuestionsCarousel";
+import { PendingQuestions } from "./PendingQuestions";
 import { MOTION_TRANSITION } from "../../../../shared/theme/motion";
 import { liveShowsActivity, type LiveItem } from "../../lib/liveTurn";
 import type { CoauthorAnswerInput, CoauthorChat } from "../../types/coauthor";
@@ -21,14 +21,13 @@ interface CoauthorFeedProps {
   live: LiveItem[];
   /** ИИ сейчас работает (своя отправка, ответ на вопросы или ход, начатый до обновления страницы). */
   thinking: boolean;
-  answering: boolean;
-  onAnswer: (input: CoauthorAnswerInput) => void;
+  onAnswer: (input: CoauthorAnswerInput) => Promise<void>;
   onOpenCard: (cardId: number) => void;
   onSuggest: (text: string) => void;
 }
 
 /** Лента чата соавтора — единственное, что здесь прокручивается. Держится у низа при новых сообщениях. */
-export function CoauthorFeed({ chat, sendingText, live, thinking, answering, onAnswer, onOpenCard, onSuggest }: CoauthorFeedProps) {
+export function CoauthorFeed({ chat, sendingText, live, thinking, onAnswer, onOpenCard, onSuggest }: CoauthorFeedProps) {
   const endRef = useRef<HTMLDivElement>(null);
   const firstScroll = useRef(true);
   // Каждое слагаемое — отдельно: ответ ИИ приходит в том же коммите, где пропадают отправленное
@@ -79,13 +78,7 @@ export function CoauthorFeed({ chat, sendingText, live, thinking, answering, onA
             case "questions":
               node =
                 item.answers === null ? (
-                  <AskUserQuestionsCarousel
-                    title={item.questions.length > 1 ? "Вопросы ИИ" : "Вопрос ИИ"}
-                    questions={item.questions}
-                    submitting={answering}
-                    onSubmit={(answers, note) => onAnswer({ skipped: false, answers, note })}
-                    onSkipAll={(note) => onAnswer({ skipped: true, note })}
-                  />
+                  <PendingQuestions key={JSON.stringify(item.questions)} questions={item.questions} onAnswer={onAnswer} />
                 ) : (
                   <AnsweredQuestions questions={item.questions} answers={item.answers} skipped={item.skipped} />
                 );

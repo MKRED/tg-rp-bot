@@ -16,6 +16,7 @@ import { type SseSink, writeEvent } from "../common/stream-completion.js";
 import { MissingApiKeyError } from "../llm/errors.js";
 import { LlmService } from "../llm/llm.service.js";
 import logger from "../logger.js";
+import { contextLimitOf } from "../presets/context-limit.js";
 import { PresetsRepository } from "../presets/presets.repository.js";
 import { presetToCompletionOptions } from "../prompt/promptBuilder/index.js";
 import { LlmSettingsRepository } from "../settings/llm/llm-settings.repository.js";
@@ -148,6 +149,7 @@ export class CoauthorTurnService {
           maxTokens: Math.max(options.maxTokens ?? 0, MIN_TURN_MAX_TOKENS),
         },
         customPrompt: chat.systemPrompt,
+        historyTokenBudget: contextLimitOf(preset),
         cards,
         state,
         webSearch: chat.useWebSearch ? { search: (query) => this.webSearch.search(apiKey, query) } : null,

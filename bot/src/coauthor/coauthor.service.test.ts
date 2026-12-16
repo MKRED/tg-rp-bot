@@ -32,7 +32,7 @@ const proposal = (id: string, cardId: number, baseContent: string): CoauthorProp
 /** Сервис с чатом над карточками 1 и 2 и заданными правками; cards — текущее содержимое блоков. */
 function setup(proposals: CoauthorProposal[], contents: Record<number, string>) {
   const state = { ...emptyCoauthorState(), proposals };
-  const chat = { id: 7, name: "Chat", cardIds: [1, 2], presetId: null, systemPrompt: "", useWebSearch: false, useImages: true, state };
+  const chat = { id: 7, name: "Chat", cardIds: [1, 2], presetId: null as number | null, systemPrompt: "", useWebSearch: false, useImages: true, state };
   const repo = {
     findOne: vi.fn().mockResolvedValue(chat),
     saveState: vi.fn().mockImplementation(async (_u, _id, saved) => ({ ...chat, state: saved })),
@@ -42,9 +42,20 @@ function setup(proposals: CoauthorProposal[], contents: Record<number, string>) 
     findOne: vi.fn().mockImplementation(async (_u: string, id: number) => card(id, contents[id]!)),
     setCategoryContent: vi.fn().mockResolvedValue({}),
   };
-  const service = new CoauthorService(repo as unknown as Repo, cards as unknown as Cards, {} as Presets);
-  return { service, repo, cards };
+  const presets = { findOne: vi.fn() };
+  const service = new CoauthorService(repo as unknown as Repo, cards as unknown as Cards, presets as unknown as Presets);
+  return { service, repo, cards, chat, presets };
 }
+
+it("пересчитывает окно истории при изменении пресета", async () => {
+  const { service, chat, presets } = setup([], { 1: "", 2: "" });
+  chat.presetId = 9;
+  chat.state.messages.push({ role: "user", content: "a" }, { role: "user", content: "b" });
+  presets.findOne.mockResolvedValueOnce({ contextSize: 1 }).mockResolvedValueOnce({ contextSize: 1, contextUnlimited: true });
+  expect((await service.get("u", 7)).historyUsage).toEqual({ total: 2, used: 1, limit: 1, omittedTurns: 1 });
+  expect(presets.findOne).toHaveBeenCalledWith("u", 9);
+  expect((await service.get("u", 7)).historyUsage).toEqual({ total: 2, used: 2, limit: null, omittedTurns: 0 });
+});
 
 describe("CoauthorService.review", () => {
   it("принятие пишет блок в карточку, решение уходит в reviewNotes, ответ без running", async () => {
@@ -55,6 +66,7 @@ describe("CoauthorService.review", () => {
     expect(saved.proposals[0].status).toBe("accepted");
     expect(saved.reviewNotes).toEqual(["accepted Card 1 → Relationships"]);
     expect(result.chat.running).toBe(false);
+    expect(result.chat.historyUsage).toEqual({ total: 0, used: 0, limit: null, omittedTurns: 0 });
   });
 
   it("блок изменили после предложения — правка остаётся ожидающей и возвращается в stale", async () => {
