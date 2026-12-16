@@ -94,10 +94,43 @@
   &[data-proposal] {
     box-shadow: inset 0 0 0 1.5px var(--mantine-primary-color-filled);
   }
+}
 
-  &[data-empty] {
-    opacity: 0.75;
+.editable {
+  flex: none;
+  gap: 8px;
+  padding-block: 13px;
+  text-align: left;
+  transition: background-color 150ms ease, transform 150ms ease;
+
+  @media (hover: hover) {
+    &:hover {
+      background: var(--mantine-color-default-hover);
+    }
   }
+
+  &:active {
+    transform: scale(0.985);
+  }
+
+  & .blockTitle {
+    font-size: 15px;
+    font-weight: 700;
+    overflow-wrap: anywhere;
+  }
+}
+
+.blockRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--mantine-spacing-xs);
+  width: 100%;
+}
+
+.chevron {
+  flex: none;
+  color: var(--mantine-color-dimmed);
 }
 
 .blockTitle {
@@ -114,14 +147,6 @@
   line-height: 1.5;
   white-space: pre-wrap;
   word-break: break-word;
-
-  /* Свёрнутый длинный блок — шесть строк. */
-  &[data-collapsed] {
-    display: -webkit-box;
-    -webkit-line-clamp: 6;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-  }
 }
 
 .ins {
@@ -135,12 +160,6 @@
   border-radius: 3px;
   background: var(--mantine-color-red-light);
   color: var(--mantine-color-red-light-color);
-}
-
-.more {
-  align-self: flex-start;
-  font-size: var(--mantine-font-size-xs);
-  color: var(--mantine-primary-color-filled);
 }
 
 .grow {

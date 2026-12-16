@@ -54,8 +54,7 @@ export function proposePatch(
   }
   if (errors.length === 0 && targets.size > editsLeft) {
     return failure(
-      `this patch changes ${targets.size} blocks, but only ${editsLeft} block edits are left this turn — ` +
-        "change fewer blocks, then tell the user what is left",
+      `this patch changes ${targets.size} blocks, but only ${editsLeft} block edits are left for this user message`,
     );
   }
 
@@ -75,7 +74,7 @@ export function proposePatch(
     if (!text) errors.push(`${target.path}: the patch leaves the block empty — blocks cannot be cleared`);
     else if (text === base.trim()) errors.push(`${target.path}: the patch changes nothing`);
     else if (text === block.content) {
-      errors.push(`${target.path}: the result equals the current block — just tell the user to reject your pending proposal`);
+      errors.push(`${target.path}: the result equals the current block — pending proposal unchanged`);
     } else results.push({ target, text });
   }
   if (errors.length > 0) return failure(errors.join("; "));

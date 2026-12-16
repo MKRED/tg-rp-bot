@@ -1,7 +1,7 @@
 import { Button, Text, UnstyledButton } from "@mantine/core";
 import { useState } from "react";
 import { isStale, pendingCountByCard, pendingProposals, proposalFor, waitingLabel } from "../../lib/proposals";
-import type { CoauthorChat, CoauthorProposal } from "../../types/coauthor";
+import type { CoauthorBlock, CoauthorChat, CoauthorProposal } from "../../types/coauthor";
 import { PlainBlock } from "./PlainBlock";
 import { ProposalBlock } from "./ProposalBlock";
 import styles from "./CardsPanel.module.css";
@@ -13,6 +13,7 @@ interface CardsPanelProps {
   /** Ход ИИ или решение уже идёт — кнопки решений недоступны (сервер ответил бы busy). */
   busy: boolean;
   onReview: (proposalIds: string[], accept: boolean) => void;
+  onOpenBlock: (cardId: number, block: CoauthorBlock) => void;
   onRedo: (proposal: CoauthorProposal) => void;
 }
 
@@ -21,7 +22,7 @@ interface CardsPanelProps {
  * карточки. Блок с правкой показывает diff и решения. «Принять все» — все ждущие правки всех
  * карточек, кроме устаревших (их не принять).
  */
-export function CardsPanel({ chat, selectedCardId, onSelect, busy, onReview, onRedo }: CardsPanelProps) {
+export function CardsPanel({ chat, selectedCardId, onSelect, busy, onReview, onRedo, onOpenBlock }: CardsPanelProps) {
   const counts = pendingCountByCard(chat);
   const pending = pendingProposals(chat);
   const acceptable = pending.filter((p) => !isStale(chat, p));
@@ -86,7 +87,7 @@ export function CardsPanel({ chat, selectedCardId, onSelect, busy, onReview, onR
               onRedo={() => onRedo(proposal)}
             />
           ) : (
-            <PlainBlock key={block.id} block={block} />
+            <PlainBlock key={block.id} block={block} onOpen={() => onOpenBlock(card.id, block)} />
           );
         })}
       </div>

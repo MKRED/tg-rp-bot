@@ -15,6 +15,7 @@ type ToolbarKind = "text" | "translate";
 
 interface PromptEditorBodyProps {
   title: string;
+  saving?: boolean;
   placeholder?: string;
   value: string;
   /** false — окно уже закрывается (анимация выхода): «Назад» и Escape больше не обрабатываем. */
@@ -37,7 +38,7 @@ interface PromptEditorBodyProps {
  * сначала переносят «Применить» (usePromptTranslate.applyTranslation — без повторного перевода).
  * Модель синхронизации по абзацам — usePromptTranslate.ts и translateBlocks.ts.
  */
-export function PromptEditorBody({ title, placeholder, value, opened, onSave, onCancel }: PromptEditorBodyProps) {
+export function PromptEditorBody({ title, saving = false, placeholder, value, opened, onSave, onCancel }: PromptEditorBodyProps) {
   const { showToast } = useToast();
   const source = useTextHistory(value);
   const translation = useTextHistory("");
@@ -84,15 +85,17 @@ export function PromptEditorBody({ title, placeholder, value, opened, onSave, on
   );
 
   const handleDiscard = useCallback(() => {
+    if (saving) return;
     if (!hasUnsavedWork) {
       onCancel();
       return;
     }
     confirmThen("Изменения не будут сохранены.", "Закрыть без сохранения?", "Закрыть", onCancel);
-  }, [hasUnsavedWork, onCancel, confirmThen]);
+  }, [saving, hasUnsavedWork, onCancel, confirmThen]);
 
   const handleSave = useCallback(() => {
     if (confirmingRef.current) return;
+    if (saving) return;
     if (!promptTranslate.hasUnsyncedTranslation) {
       onSave(source.draft);
       return;
@@ -104,7 +107,7 @@ export function PromptEditorBody({ title, placeholder, value, opened, onSave, on
       () => onSave(source.draft),
       false,
     );
-  }, [promptTranslate.hasUnsyncedTranslation, onSave, source.draft, confirmThen]);
+  }, [saving, promptTranslate.hasUnsyncedTranslation, onSave, source.draft, confirmThen]);
 
   const handleClear = useCallback(() => {
     if (!active.draft) return;
@@ -152,9 +155,10 @@ export function PromptEditorBody({ title, placeholder, value, opened, onSave, on
   );
 
   return (
-    <div className={styles.body}>
+    <div className={styles.body} inert={saving}>
       <PromptEditorHeader
         title={title}
+        saving={saving}
         dirty={dirty}
         toolbarVisible={toolbarVisible}
         onToggleToolbar={() => setToolbarVisible((v) => !v)}

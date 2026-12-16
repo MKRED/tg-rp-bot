@@ -63,6 +63,29 @@ const params = (llm: ResponsesCompleter, opts: { state?: State; cards?: CardData
 };
 
 describe("runCoauthorTurn", () => {
+  it("свой стиль работы не переопределяется описаниями инструментов, поиск расходуется на всё сообщение", async () => {
+    const { llm, requests } = fakeLlm([
+      { content: "", model: "m", toolCalls: [call("s1", "web_search", { query: "Elena" })] },
+      { content: "", model: "m", toolCalls: [call("s2", "web_search", { query: "Elena fears" })] },
+      { content: "Done.", model: "m" },
+    ]);
+    const p = {
+      ...params(llm),
+      customPrompt: "Ask about minor details. Search only on request.",
+      webSearch: { search: async () => [] },
+      maxSearchRounds: 2,
+    };
+    await runCoauthorTurn(p);
+    const first = JSON.stringify(requests[0]!.tools);
+    expect(first).toContain("Remaining searches for this user message: 2");
+    expect(first).toContain("title, url, content");
+    expect(first).not.toMatch(/Use it BEFORE|decide them yourself|Mark the option|Budget for this block/);
+    expect(first).toContain("Only one call can pause a round");
+    expect(toolResult(p.state, "s1").searches_left).toBe(1);
+    expect(JSON.stringify(requests[1]!.tools)).toContain("Remaining searches for this user message: 1");
+    expect(JSON.stringify(requests[2]!.tools)).not.toContain("web_search");
+  });
+
   it("edit_block → правка, затем текст — ход завершён", async () => {
     const { llm, requests } = fakeLlm([
       { content: "", model: "m", toolCalls: [call("e1", "edit_block", { card_id: 1, block_id: "fears", content: "Storms" })], reasoningContent: "think" },
@@ -213,7 +236,7 @@ describe("runCoauthorTurn — apply_patch и лимиты", () => {
     const p = { ...params(llm), limits: { maxRounds: 8, maxEdits: 1, maxQuestions: 2 } };
     await runCoauthorTurn(p);
     expect(toolResult(p.state, "e1")).toMatchObject({ ok: true, edits_left: 0 });
-    expect(toolResult(p.state, "e2").error).toContain("edit limit");
+    expect(toolResult(p.state, "e2").error).toBe("block edit limit reached for this user message (1)");
     expect(p.state.proposals).toHaveLength(1);
   });
 
@@ -230,7 +253,7 @@ describe("runCoauthorTurn — apply_patch и лимиты", () => {
     );
     expect(await runCoauthorTurn(p)).toBe("done");
     const last = p.state.messages.filter((m) => m.role === "tool").at(-1)!;
-    expect(JSON.parse(last.content).error).toContain("ask_user limit");
+    expect(JSON.parse(last.content).error).toBe("ask_user limit reached for this user message (1)");
   });
 
   it("лимит раундов из настроек чата", async () => {

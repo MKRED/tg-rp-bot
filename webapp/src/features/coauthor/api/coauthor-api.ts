@@ -1,5 +1,6 @@
 import { apiFetch } from "../../../shared/api/client";
 import type {
+  CoauthorBlockInput,
   CoauthorChat,
   CoauthorChatInput,
   CoauthorChatListItem,
@@ -32,4 +33,8 @@ export function reviewCoauthorProposals(id: number, proposalIds: string[], accep
 
 export function clearCoauthorChat(id: number): Promise<{ chat: CoauthorChat }> {
   return apiFetch(`/coauthor/${id}/clear`, { method: "POST" });
+}
+
+export function editCoauthorBlock(id: number, input: CoauthorBlockInput): Promise<{ chat: CoauthorChat }> {
+  return apiFetch(`/coauthor/${id}/block`, { method: "PUT", body: JSON.stringify(input) });
 }

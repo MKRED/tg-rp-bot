@@ -1,38 +1,32 @@
 import { Text, UnstyledButton } from "@mantine/core";
-import { useState } from "react";
+import { ChevronRight } from "lucide-react";
+import { estimateTokens } from "../../../../shared/text/tokens";
 import type { CoauthorBlock } from "../../types/coauthor";
 import styles from "./CardsPanel.module.css";
 
-/** Длиннее этого блок показывается свёрнутым — карточка целиком умещается на экране. */
-const COLLAPSE_CHARS = 280;
-
-/** Блок без правки: текст (длинный — свёрнут), пустой — подсказка, как его заполнить. */
-export function PlainBlock({ block }: { block: CoauthorBlock }) {
-  const [expanded, setExpanded] = useState(false);
+export function PlainBlock({ block, onOpen }: { block: CoauthorBlock; onOpen: () => void }) {
   const empty = !block.content.trim();
-  const long = block.content.length > COLLAPSE_CHARS;
-
   return (
-    <div className={styles.block} data-empty={empty || undefined}>
-      <Text size="sm" fw={600} c="dimmed">
-        {block.title}
-      </Text>
-      {empty ? (
-        <Text size="sm" c="dimmed">
-          Пусто — попросите ИИ заполнить в чате
+    <UnstyledButton
+      className={`${styles.block} ${styles.editable}`}
+      onClick={onOpen}
+      aria-haspopup="dialog"
+      aria-label={`${block.title}: ${empty ? "заполнить блок" : "открыть в редакторе"}`}
+    >
+      <span className={styles.blockRow}>
+        <span className={styles.blockTitle}>{block.title}</span>
+        {!empty && (
+          <Text component="span" size="xs" c="dimmed">
+            ~{estimateTokens(block.content)} ток.
+          </Text>
+        )}
+      </span>
+      <span className={styles.blockRow}>
+        <Text component="span" size="sm" lineClamp={5} c={empty ? "dimmed" : undefined} className={styles.text}>
+          {empty ? "Заполнить блок" : block.content}
         </Text>
-      ) : (
-        <>
-          <div className={styles.text} data-collapsed={(long && !expanded) || undefined}>
-            {block.content}
-          </div>
-          {long && (
-            <UnstyledButton className={styles.more} onClick={() => setExpanded((v) => !v)}>
-              {expanded ? "Свернуть" : "Показать полностью"}
-            </UnstyledButton>
-          )}
-        </>
-      )}
-    </div>
+        <ChevronRight size={18} className={styles.chevron} aria-hidden />
+      </span>
+    </UnstyledButton>
   );
 }

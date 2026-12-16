@@ -25,13 +25,8 @@ export interface LocalToolContext {
 
 const error = (message: string): LocalToolOutcome => ({ content: JSON.stringify({ error: message }), edits: 0 });
 
-/** Ошибка исчерпанного бюджета правок: модель должна закончить ход и сказать, что осталось. */
 export function editLimitError(maxEdits: number): string {
-  return JSON.stringify({
-    error:
-      `the block edit limit for this turn is used up (${maxEdits}). Stop editing: tell the user what you ` +
-      "changed and what is left to do — they can ask you to continue.",
-  });
+  return JSON.stringify({ error: `block edit limit reached for this user message (${maxEdits})` });
 }
 
 /** list_cards, get_card, edit_block и apply_patch — без внешних вызовов. */

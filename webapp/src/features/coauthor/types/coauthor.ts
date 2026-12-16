@@ -2,6 +2,7 @@
 export type {
   CoauthorAnswerInput,
   CoauthorBlock,
+  CoauthorBlockInput,
   CoauthorCard,
   CoauthorChat,
   CoauthorChatInput,

@@ -3,7 +3,7 @@ import { METHOD_METADATA } from "@nestjs/common/constants.js";
 import { CurrentUser } from "../auth/current-user.decorator.js";
 import { CoauthorTurnService } from "./coauthor-turn.service.js";
 import { CoauthorService } from "./coauthor.service.js";
-import { CoauthorAnswerDto, CoauthorMessageDto, CoauthorReviewDto } from "./dto/coauthor-actions.dto.js";
+import { CoauthorAnswerDto, CoauthorBlockDto, CoauthorMessageDto, CoauthorReviewDto } from "./dto/coauthor-actions.dto.js";
 import { CoauthorChatInputDto } from "./dto/coauthor-chat-input.dto.js";
 
 /** Штатный @Sse на POST: webapp стримит через POST + fetch, тело несёт сообщение или ответы. */
@@ -62,6 +62,11 @@ export class CoauthorController {
       ? { skipped: true as const, note: body.note }
       : { skipped: false as const, answers: body.answers ?? [], note: body.note };
     return this.turns.answer(userId, id, input);
+  }
+
+  @Put(":id/block")
+  async editBlock(@CurrentUser() userId: string, @Param("id", ParseIntPipe) id: number, @Body() body: CoauthorBlockDto) {
+    return { chat: await this.chats.editBlock(userId, id, body) };
   }
 
   /** Принять или отклонить правки; ответ — `{ chat, stale }`. */

@@ -6,7 +6,7 @@ import type { ResponsesCompleter, ResponsesRequestOptions, ResponsesTool } from 
 import type { ToolCall } from "../../llm/types.js";
 import logger from "../../logger.js";
 import type { WebSearcher } from "../../web-search/web-search.types.js";
-import { WEB_SEARCH_TOOL_NAME, webSearchTool } from "../../web-search/web-search-tool.js";
+import { WEB_SEARCH_TOOL_NAME } from "../../web-search/web-search-tool.js";
 import { callsInTurn, editsInTurn, withBudget } from "./budget.js";
 import { buildCoauthorInput } from "./input.js";
 import { loadedCardIds, openTurnWithCardList, visibleHistory } from "./card-context/index.js";
@@ -18,6 +18,7 @@ import {
   APPLY_PATCH_TOOL,
   ASK_USER_TOOL_NAME,
   COAUTHOR_ASK_USER_TOOL,
+  coauthorWebSearchTool,
   EDIT_BLOCK_TOOL,
   GET_CARD_TOOL,
   LEGACY_GET_CARDS_TOOL_NAME,
@@ -97,7 +98,7 @@ export async function runCoauthorTurn(params: CoauthorTurnParams): Promise<Coaut
             EDIT_BLOCK_TOOL,
             APPLY_PATCH_TOOL,
             COAUTHOR_ASK_USER_TOOL,
-            ...(webSearch && searchesUsed < maxSearchRounds ? [webSearchTool(maxSearchRounds - searchesUsed)] : []),
+            ...(webSearch && searchesUsed < maxSearchRounds ? [coauthorWebSearchTool(maxSearchRounds - searchesUsed)] : []),
           ]
         : [];
 
@@ -160,13 +161,13 @@ export async function runCoauthorTurn(params: CoauthorTurnParams): Promise<Coaut
       if (call.function.name === ASK_USER_TOOL_NAME) {
         if (questionsUsed >= limits.maxQuestions) {
           results[call.id] = JSON.stringify({
-            error: `the ask_user limit for this turn is used up (${limits.maxQuestions}) — decide yourself, or ask in your final message`,
+            error: `ask_user limit reached for this user message (${limits.maxQuestions})`,
           });
           return;
         }
         const questions = pause ? undefined : parseAskUserArguments(call.function.arguments);
         if (questions) pause = { toolCallId: call.id, questions };
-        else results[call.id] = JSON.stringify({ error: pause ? "only one ask_user call per turn" : "invalid arguments" });
+        else results[call.id] = JSON.stringify({ error: pause ? "only one ask_user call can pause a round" : "invalid arguments" });
         return;
       }
       if (call.function.name === WEB_SEARCH_TOOL_NAME) {

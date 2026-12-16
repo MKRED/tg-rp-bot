@@ -1,6 +1,8 @@
 import type { ResponsesCustomTool } from "../../llm/responses/types.js";
 import type { ToolDefinition } from "../../llm/types.js";
 import { ASK_USER_MAX_QUESTIONS, ASK_USER_TOOL_NAME } from "../../cards/generation/ask-user-tool.js";
+import { SEARCH_MAX_RESULTS, SEARCH_QUERY_MAX_LENGTH } from "../../web-search/web-search.constants.js";
+import { WEB_SEARCH_TOOL_NAME } from "../../web-search/web-search-tool.js";
 
 /** Инструмент старых чатов: в их истории ещё есть его вызовы (лента, реплей), модели он больше не предлагается. */
 export const LEGACY_GET_CARDS_TOOL_NAME = "get_cards";
@@ -14,7 +16,9 @@ export const LIST_CARDS_TOOL: ToolDefinition = {
   type: "function",
   function: {
     name: LIST_CARDS_TOOL_NAME,
-    description: "Lists the cards open in the workshop: card_id, name, blocks (id, title, whether written) and image count.",
+    description:
+      "Proposes a full replacement for one existing block, including an empty block. " +
+      "The new content must be non-empty after trimming and differ from the saved content.",
     parameters: { type: "object", properties: {} },
   },
 };
@@ -65,7 +69,9 @@ export const APPLY_PATCH_TOOL: ResponsesCustomTool = {
     "Targeted edits of card blocks. Each block is a file at its `path` from get_card " +
     "(cards/<card_id>/<block_id>.md). The patch applies to the block's pending_proposal if it has one, " +
     "otherwise to its content. One patch may change several blocks and cards; each changed block becomes a " +
-    "proposal for the user to review. Blocks cannot be created, deleted or renamed.",
+    "proposal for the user to review. Use raw patch text between *** Begin Patch and *** End Patch. " +
+    "Each section starts with *** Update File: <path>. Start hunks with @@ and prefix context, removed and added " +
+    "lines with a space, - and + respectively. Blocks cannot be cleared. Any error rejects the entire patch.",
 };
 
 /**
@@ -77,10 +83,9 @@ export const COAUTHOR_ASK_USER_TOOL: ToolDefinition = {
   function: {
     name: ASK_USER_TOOL_NAME,
     description:
-      "Asks the user clarifying questions before you propose edits, when the request is ambiguous or depends " +
-      "on a choice only the user can make. Batch everything into a SINGLE call — up to " +
-      `${ASK_USER_MAX_QUESTIONS} questions. Each question can suggest answer options; the user may also answer ` +
-      "freely. Don't ask about small details — decide them yourself. Mark the option you recommend.",
+      `Pauses execution for up to ${ASK_USER_MAX_QUESTIONS} questions in one call. Only one call can pause a round. ` +
+      "Options and a recommended option are optional. Users can select an option, answer freely or skip. " +
+      "Execution resumes with the answers or skip result.",
     parameters: {
       type: "object",
       properties: {
@@ -103,6 +108,26 @@ export const COAUTHOR_ASK_USER_TOOL: ToolDefinition = {
     },
   },
 };
+
+/** У генератора карточек свои правила поиска и бюджет на блок. Здесь бюджет общий на сообщение. */
+export function coauthorWebSearchTool(searchesLeft: number): ToolDefinition {
+  return {
+    type: "function",
+    function: {
+      name: WEB_SEARCH_TOOL_NAME,
+      description:
+        `Returns up to ${SEARCH_MAX_RESULTS} results (title, url, content) per query. Multiple calls can share a round. ` +
+        `Remaining searches for this user message: ${searchesLeft}. Successful results include searches_left.`,
+      parameters: {
+        type: "object",
+        properties: {
+          query: { type: "string", description: `Non-empty search query, up to ${SEARCH_QUERY_MAX_LENGTH} characters.` },
+        },
+        required: ["query"],
+      },
+    },
+  };
+}
 
 export interface EditBlockArguments {
   cardId: number;

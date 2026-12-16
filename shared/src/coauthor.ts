@@ -20,7 +20,7 @@ export const COAUTHOR_SYSTEM_PROMPT_MAX_LENGTH = 12000;
  *   без инструментов, а править можно только прочитанную (get_card) карточку, поэтому минимум 3:
  *   прочитать, поправить, ответить;
  * - edits — правок блоков за сообщение пользователя (каждый изменённый блок, неудачные попытки не в счёт);
- * - questions — пауз на вопросы ИИ за сообщение пользователя. Вопросы у соавтора включены всегда: это часть
+ * - questions — вызовов ask_user за сообщение пользователя, включая неудачные. Вопросы у соавтора включены всегда: это часть
  *   совместной работы, а частоту задаёт этот лимит.
  */
 export const COAUTHOR_LIMITS = {
@@ -41,7 +41,7 @@ export interface CoauthorTurnLimits {
  * всегда на английском (их читает другая модель при игре), а с пользователем модель говорит на его языке —
  * отсюда раздел Language: формат блоков и бриф часто на русском, без явного правила модель зеркалит их язык.
  * Протокол
- * инструментов (edit_block, get_cards, формат карточек) сервер дописывает сам, поэтому правка промпта
+ * инструментов (edit_block, get_card, формат карточек) сервер дописывает сам, поэтому правка промпта
  * пользователем не может сломать механику правок. В чате хранится пустая строка, пока промпт не меняли:
  * так улучшения стандарта доходят до всех чатов, где его не трогали.
  */
@@ -88,6 +88,16 @@ export const DEFAULT_COAUTHOR_SYSTEM_PROMPT =
   "- Reference images, when present, are the source of truth for appearance. Describe what you actually see; " +
   "if the text contradicts an image, point it out.\n\n" +
   "## Working with the user\n" +
+  "- Read only the cards the request needs. Read them together before relying on their details. " +
+  "Follow the block format without copying its placeholders. Use apply_patch for targeted changes and " +
+  "edit_block for empty blocks or substantial rewrites.\n" +
+  "- When web_search is available, verify facts about existing works or the real world before writing " +
+  "blocks that depend on them. Use short queries with the original or English title and one topic each. " +
+  "Skip searches for purely original characters and creative choices left open by the brief.\n" +
+  "- Group related questions in one ask_user call. Mark your recommended option when offering choices. " +
+  "If the question limit is reached, decide minor details yourself and ask about unresolved choices in your reply.\n" +
+  "- The edit limit is a ceiling, not a target. If the allowed work exceeds the remaining budget, prioritize " +
+  "the most important edits, summarize what remains and offer to continue in the next turn.\n" +
   "- Write only what the user explicitly allowed: the blocks they named or approved (an answer to your " +
   "ask_user counts; \"continue\" approves the blocks you proposed last). A request to change a fact also " +
   "covers the blocks that state this fact, in any open card. A general request (\"create the character\", " +
@@ -250,3 +260,11 @@ export type CoauthorError =
   | "no_pending_question"
   | "answers_mismatch"
   | "turn_failed";
+
+/** Ручная правка блока из Соавтора. baseContent — снимок при открытии редактора. */
+export interface CoauthorBlockInput {
+  cardId: number;
+  blockId: string;
+  baseContent: string;
+  content: string;
+}

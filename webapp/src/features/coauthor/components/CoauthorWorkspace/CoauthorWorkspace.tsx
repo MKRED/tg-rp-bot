@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from "react";
+import { ApiError } from "../../../../shared/api/client";
+import { PromptEditorOverlay } from "../../../../shared/components/PromptEditorOverlay";
+import { editCoauthorBlock } from "../../api/coauthor-api";
 import { useToast } from "../../../../shared/toast";
 import { useCoauthorActions } from "../../hooks/useCoauthorActions";
 import { coauthorErrorCodeMessage } from "../../lib/errors";
 import { pendingProposals } from "../../lib/proposals";
-import type { CoauthorChat, CoauthorProposal } from "../../types/coauthor";
+import type { CoauthorBlock, CoauthorChat, CoauthorProposal } from "../../types/coauthor";
 import { CardsPanel } from "../CardsPanel";
 import { CoauthorFeed } from "../CoauthorFeed";
 import { CoauthorHeader, type CoauthorTab } from "../CoauthorHeader";
@@ -41,6 +44,30 @@ export function CoauthorWorkspace({ chat, setChat, onSettings }: CoauthorWorkspa
 
   const thinking = sendingText !== null || answering || chat.running;
   const busy = thinking || reviewing;
+
+  // Снимок при открытии остаётся привязан к исходной карточке даже при обновлении чата.
+  const [editor, setEditor] = useState<{ cardId: number; block: CoauthorBlock }>();
+  const [saving, setSaving] = useState(false);
+  const saveBlock = async (content: string) => {
+    if (!editor || saving) return;
+    const { cardId, block } = editor;
+    setSaving(true);
+    try {
+      const result = await editCoauthorBlock(chat.id, { cardId, blockId: block.id, baseContent: block.content, content });
+      setChat(result.chat);
+      setEditor(undefined);
+    } catch (err) {
+      let message = "Не удалось сохранить блок. Попробуйте ещё раз.";
+      if (err instanceof ApiError && err.status === 409) {
+        message = err.message === "stale"
+          ? "Блок изменился. Скопируйте свой текст и обновите страницу."
+          : "Карточка или чат заняты. Повторите сохранение чуть позже.";
+      }
+      showToast({ type: "error", message });
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const openCard = (cardId: number) => {
     setSelectedCardId(cardId);
@@ -85,10 +112,22 @@ export function CoauthorWorkspace({ chat, setChat, onSettings }: CoauthorWorkspa
             onSelect={setSelectedCardId}
             busy={busy}
             onReview={(ids, accept) => void review(ids, accept)}
+            onOpenBlock={(cardId, block) => setEditor({ cardId, block })}
             onRedo={redo}
           />
         </section>
       </div>
+      {editor && (
+        <PromptEditorOverlay
+          opened
+          title={editor.block.title}
+          value={editor.block.content}
+          placeholder="Текст блока…"
+          saving={saving}
+          onClose={() => setEditor(undefined)}
+          onSave={saveBlock}
+        />
+      )}
     </>
   );
 }

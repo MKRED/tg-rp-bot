@@ -6,6 +6,7 @@ import styles from "./PromptEditorOverlay.module.css";
 interface PromptEditorOverlayProps {
   opened: boolean;
   title: string;
+  saving?: boolean;
   placeholder?: string;
   value: string;
   onSave: (value: string) => void;
@@ -24,7 +25,7 @@ const WIDE_QUERY = "(min-width: 48em)";
  * начинаются со свежего `value`. Само окно не закрывается ни крестиком, ни Escape, ни кликом мимо:
  * «Отмена», Escape и «Назад» Telegram обрабатывает тело — с подтверждением, если текст правили.
  */
-export function PromptEditorOverlay({ opened, title, placeholder, value, onSave, onClose }: PromptEditorOverlayProps) {
+export function PromptEditorOverlay({ opened, title, saving = false, placeholder, value, onSave, onClose }: PromptEditorOverlayProps) {
   const wide = useMediaQuery(WIDE_QUERY, false, { getInitialValueInEffect: false });
 
   return (
@@ -43,6 +44,7 @@ export function PromptEditorOverlay({ opened, title, placeholder, value, onSave,
       <Modal.Content>
         <PromptEditorBody
           title={title}
+          saving={saving}
           placeholder={placeholder}
           value={value}
           opened={opened}

@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, HttpException, Injectable, NotFoundException } from "@nestjs/common";
 import {
   MAX_COAUTHOR_CHATS_PER_USER,
+  type CoauthorBlockInput,
   type CoauthorChat,
   type CoauthorChatInput,
   type CoauthorChatListItem,
@@ -110,7 +111,7 @@ export class CoauthorService {
         if (!card || !block) continue;
 
         if (input.accept) {
-          const outcome = await this.applyProposal(userId, card.id, block.id, proposal.baseContent, proposal.content);
+          const outcome = await this.writeBlock(userId, card.id, block.id, proposal.baseContent, proposal.content);
           if (outcome === "busy") busy.push(proposal.id);
           if (outcome === "stale") stale.push(proposal.id);
           if (outcome !== "applied") continue;
@@ -128,8 +129,21 @@ export class CoauthorService {
     return { chat: await this.view(userId, saved), stale, busy };
   }
 
-  /** Пишет правку в блок карточки, если блок всё ещё такой, каким его видела модель. */
-  private async applyProposal(
+  async editBlock(userId: string, id: number, input: CoauthorBlockInput): Promise<CoauthorChat> {
+    const { cardId, blockId, baseContent, content } = input;
+    const chat = await this.withLock(id, async () => {
+      const record = found(await this.repository.findOne(userId, id));
+      if (!record.cardIds.includes(cardId)) throw new NotFoundException("Card not found");
+      const result = await this.writeBlock(userId, cardId, blockId, baseContent, content);
+      if (result === "busy") throw refuse(409, "busy");
+      if (result === "stale") throw new ConflictException("stale");
+      return record;
+    });
+    return this.view(userId, chat);
+  }
+
+  /** Ручная правка и принятие предложения одинаково проверяют исходный текст под локом карточки. */
+  private async writeBlock(
     userId: string,
     cardId: number,
     blockId: string,
@@ -139,7 +153,7 @@ export class CoauthorService {
     if (!tryLockCard(cardId)) return "busy";
     try {
       const fresh = (await this.cards.findOne(userId, cardId))?.categories.find((c) => c.id === blockId);
-      if (!fresh || fresh.content !== baseContent) return "stale";
+      if (!fresh?.enabled || fresh.content !== baseContent) return "stale";
       // undefined — карточку удалили между чтением и записью: правку не считаем принятой.
       return (await this.cards.setCategoryContent(userId, cardId, blockId, content)) ? "applied" : "stale";
     } finally {

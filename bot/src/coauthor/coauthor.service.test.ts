@@ -85,3 +85,27 @@ describe("CoauthorService.review", () => {
     expect(result.chat.proposals[0]!.status).toBe("rejected");
   });
 });
+
+describe("CoauthorService.editBlock", () => {
+  const input = { cardId: 1, blockId: "rel", baseContent: "old", content: "new" };
+
+  it("сохраняет только выбранный блок, оставляет историю чата без изменений", async () => {
+    const { service, cards, repo } = setup([], { 1: "old", 2: "x" });
+    const chat = await service.editBlock("u", 7, input);
+    expect(cards.setCategoryContent).toHaveBeenCalledWith("u", 1, "rel", "new");
+    expect(repo.saveState).not.toHaveBeenCalled();
+    expect(chat.running).toBe(false);
+  });
+
+  it("не меняет карточку вне чата", async () => {
+    const { service, cards } = setup([], { 3: "old" });
+    await expect(service.editBlock("u", 7, { ...input, cardId: 3 })).rejects.toMatchObject({ status: 404 });
+    expect(cards.setCategoryContent).not.toHaveBeenCalled();
+  });
+
+  it("не затирает более свежую версию блока", async () => {
+    const { service, cards } = setup([], { 1: "changed" });
+    await expect(service.editBlock("u", 7, input)).rejects.toMatchObject({ status: 409 });
+    expect(cards.setCategoryContent).not.toHaveBeenCalled();
+  });
+});

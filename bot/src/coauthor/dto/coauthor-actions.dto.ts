@@ -1,11 +1,12 @@
 import {
   ASK_USER_NOTE_MAX_LENGTH,
   COAUTHOR_MESSAGE_MAX_LENGTH,
+  type CoauthorBlockInput,
   type CoauthorMessageInput,
   type CoauthorReviewInput,
 } from "@tg-rp-bot/shared";
 import { Transform } from "class-transformer";
-import { ArrayMinSize, IsArray, IsBoolean, IsNotEmpty, IsOptional, IsString, MaxLength, ValidateIf } from "class-validator";
+import { ArrayMinSize, IsArray, IsBoolean, IsInt, IsNotEmpty, IsOptional, IsString, MaxLength, ValidateIf } from "class-validator";
 
 /** Тело POST /api/coauthor/:id/messages. */
 export class CoauthorMessageDto implements CoauthorMessageInput {
@@ -42,4 +43,19 @@ export class CoauthorReviewDto implements CoauthorReviewInput {
 
   @IsBoolean({ message: "accept must be a boolean" })
   accept!: boolean;
+}
+
+export class CoauthorBlockDto implements CoauthorBlockInput {
+  @IsInt()
+  cardId!: number;
+
+  @IsString()
+  @IsNotEmpty()
+  blockId!: string;
+
+  @IsString()
+  baseContent!: string;
+
+  @IsString()
+  content!: string;
 }
