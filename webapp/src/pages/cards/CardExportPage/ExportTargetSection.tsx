@@ -1,5 +1,6 @@
 import { Box, Checkbox, Collapse, SegmentedControl, Stack } from "@mantine/core";
 import { PickerField, type PickerOption } from "../../../shared/components/PickerField";
+import responsiveSegments from "../../../shared/components/ResponsiveSegments.module.css";
 import type { ExportTargetMode } from "./exportCard";
 
 const MODE_OPTIONS = [
@@ -54,6 +55,7 @@ export function ExportTargetSection({
         <Stack gap={0} pt="md">
           <SegmentedControl
             fullWidth
+            classNames={responsiveSegments}
             aria-label={`${label}: режим`}
             data={MODE_OPTIONS}
             value={mode}

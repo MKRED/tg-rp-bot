@@ -74,7 +74,7 @@ export function AvatarPicker({ image, imageFull, name, onChange }: AvatarPickerP
   const lightboxSrc = imageFull ?? image;
 
   return (
-    <Group gap="md" wrap="nowrap">
+    <Group gap="md" justify="center">
       {/* Инициалы — как у аватаров в списках (nameInitials); цвет — акцент палитры. */}
       {image ? (
         <UnstyledButton className={styles.zoom} onClick={() => setLightboxOpen(true)} aria-label="Открыть фото">
@@ -87,7 +87,7 @@ export function AvatarPicker({ image, imageFull, name, onChange }: AvatarPickerP
           {nameInitials(name) || undefined}
         </Avatar>
       )}
-      <Stack gap="xs" flex={1}>
+      <Stack gap="xs" flex="1 1 auto">
         <FileButton accept="image/*" onChange={handleFile} disabled={busy} resetRef={resetFileRef}>
           {(props) => (
             <Button {...props} variant="light" disabled={busy}>

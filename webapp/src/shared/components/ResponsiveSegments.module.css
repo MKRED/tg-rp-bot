@@ -1,0 +1,22 @@
+/* Mantine измеряет label для фона выбора. Растягиваем её на всю высоту ряда. */
+.control {
+  display: flex;
+}
+
+.label {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  padding-inline: var(--mantine-spacing-sm);
+}
+
+@media (width < 390px) {
+  .label {
+    min-height: rem(36px);
+    padding-inline: 4px;
+    font-size: var(--mantine-font-size-sm);
+    line-height: 1.25;
+    white-space: normal;
+  }
+}

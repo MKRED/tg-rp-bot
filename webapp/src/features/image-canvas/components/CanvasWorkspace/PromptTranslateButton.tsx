@@ -29,6 +29,7 @@ export function PromptTranslateButton({ prompt, onPick, disabled }: PromptTransl
   return (
     <>
       <ActionIcon
+        size="xl"
         variant="subtle"
         color="gray"
         onClick={() => setOpened(true)}

@@ -1,4 +1,5 @@
 import { Box, Collapse, Input, SegmentedControl, Text } from "@mantine/core";
+import responsiveSegments from "../../../shared/components/ResponsiveSegments.module.css";
 import { SettingsCard } from "../../../shared/components/SettingsCard";
 import { useDeepSeekModels } from "../hooks/useDeepSeekModels";
 import { samplingHint, samplingRules } from "../lib/model-rules";
@@ -64,6 +65,7 @@ export function ModelResponseSection(props: ModelResponseSectionProps) {
       <Input.Wrapper label="Режим">
         <SegmentedControl
           fullWidth
+          classNames={responsiveSegments}
           mt={4}
           data={MODE_OPTIONS}
           value={requestReasoning ? "reasoning" : "normal"}
@@ -77,6 +79,7 @@ export function ModelResponseSection(props: ModelResponseSectionProps) {
           <Input.Wrapper label="Глубина рассуждения" pb="md">
             <SegmentedControl
               fullWidth
+              classNames={responsiveSegments}
               mt={4}
               data={EFFORT_OPTIONS}
               value={reasoningEffort}

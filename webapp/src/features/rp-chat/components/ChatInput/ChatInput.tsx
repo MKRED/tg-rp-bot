@@ -1,4 +1,5 @@
 import { ActionIcon, Button, Group, Text, Textarea } from "@mantine/core";
+import { useMediaQuery } from "@mantine/hooks";
 import { SendHorizontal, Sparkles } from "lucide-react";
 import { forwardRef, useImperativeHandle, useRef, useState } from "react";
 import { InputActionsMenu } from "./InputActionsMenu";
@@ -33,6 +34,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
   ref,
 ) {
   const [value, setValue] = useState("");
+  const compact = useMediaQuery("(width < 360px)", false, { getInitialValueInEffect: false });
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const empty = !value.trim();
 
@@ -82,7 +84,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
             minRows={1}
             maxRows={6}
             radius="xl"
-            placeholder="Написать сообщение…"
+            placeholder={compact ? "Сообщение…" : "Написать сообщение…"}
             aria-label="Сообщение"
             value={value}
             onChange={(e) => setValue(e.currentTarget.value)}

@@ -100,11 +100,6 @@
   display: flex;
   align-items: center;
   gap: 6px;
-}
-
-/* Движок (три варианта) и буфер в одну строку не влезают на телефоне — буфер переносится на свою
-   строку во всю ширину, на широком экране остаётся рядом. */
-.wrapRow {
   flex-wrap: wrap;
 }
 
@@ -114,12 +109,21 @@
 }
 
 .lang {
-  width: 7rem;
-  flex: none;
+  flex: 1 1 6rem;
+  min-width: 0;
+  max-width: 7rem;
+}
+
+@media (width < 360px) {
+  .langInput {
+    padding-inline-start: 8px;
+    --input-right-section-width: rem(26px);
+  }
 }
 
 .actions {
   display: flex;
+  flex: none;
   align-items: center;
   gap: 6px;
   margin-left: auto;

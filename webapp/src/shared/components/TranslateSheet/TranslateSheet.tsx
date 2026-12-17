@@ -79,8 +79,9 @@ function TranslateSheetBody({
 
   return (
     <Stack gap="sm">
-      <Group gap="xs" wrap="nowrap">
+      <Group gap="xs" className={styles.controls}>
         <SegmentedControl
+          classNames={{ root: styles.engine, label: styles.engineLabel }}
           size="sm"
           data={TRANSLATE_ENGINE_OPTIONS}
           value={mode}
@@ -90,6 +91,7 @@ function TranslateSheetBody({
         <Select
           size="sm"
           className={styles.lang}
+          classNames={{ input: styles.langInput }}
           data={langOptions}
           value={targetLang}
           allowDeselect={false}
@@ -97,6 +99,7 @@ function TranslateSheetBody({
           aria-label="Язык перевода"
         />
         <ActionIcon
+          className={styles.clear}
           variant="subtle"
           color="gray"
           size="lg"

@@ -46,7 +46,7 @@ export function AppPage({ title, tabTitle, description, actions, loading, width 
           ) : (
             <Stack gap="lg">
               {title && (
-                <Group justify="space-between" align="center" wrap="nowrap" gap="sm">
+                <Group className={actions ? styles.withActions : undefined} align="center" gap="sm">
                   <div className={styles.heading}>
                     {/* «Назад» в браузере — слева от заголовка, как в шапке Telegram; описание ниже
                         начинается от края колонки. */}

@@ -1,7 +1,33 @@
-/* Язык — сколько останется после переключателя режима; не уже короткого названия языка. */
 .lang {
   flex: 1;
   min-width: 0;
+}
+
+@media (width < 390px) {
+  .controls {
+    row-gap: 8px;
+  }
+
+  .engine {
+    flex: 1 0 100%;
+  }
+
+  .engineLabel {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: rem(36px);
+  }
+
+  .langInput {
+    height: rem(44px);
+    font-size: var(--mantine-font-size-md);
+  }
+
+  .clear {
+    width: rem(44px);
+    height: rem(44px);
+  }
 }
 
 /* Место под результат — постоянной высоты, чтобы поле ввода не прыгало при смене состояния. */

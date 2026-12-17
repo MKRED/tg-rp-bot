@@ -39,9 +39,9 @@ export function PromptEditorField({
           {header}
           {hint && (
             // Подсказка — по тапу, а не по наведению: на телефоне hover нет.
-            <Popover width={280} position="bottom-start" withArrow shadow="md">
+            <Popover width={280} position="bottom-start" withArrow shadow="md" trapFocus returnFocus>
               <Popover.Target>
-                <ActionIcon variant="subtle" color="gray" size="sm" aria-label="Подсказка" className={styles.hintButton}>
+                <ActionIcon variant="subtle" color="gray" size="xl" aria-label="Подсказка" className={styles.hintButton}>
                   <Info size={16} />
                 </ActionIcon>
               </Popover.Target>

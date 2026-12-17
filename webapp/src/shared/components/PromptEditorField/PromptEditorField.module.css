@@ -8,11 +8,17 @@
 .labelText {
   flex: 1;
   min-width: 0;
+  overflow-wrap: anywhere;
+
+  &:has(.hintButton) {
+    display: flex;
+    align-items: center;
+    text-wrap: balance;
+  }
 }
 
 .hintButton {
-  margin-left: 4px;
-  vertical-align: middle;
+  flex: none;
 }
 
 .tokens {

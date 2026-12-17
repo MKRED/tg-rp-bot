@@ -29,6 +29,11 @@ interface GenerationCardProps {
 
 const fmtTokens = (n: number) => n.toLocaleString("ru-RU");
 
+const generateButtonStyles = {
+  root: { height: "auto", minHeight: "var(--button-height)", paddingBlock: 8 },
+  label: { whiteSpace: "normal", overflowWrap: "anywhere", textWrap: "balance", lineHeight: 1.3 },
+} as const;
+
 /**
  * Карточка «Генерация»: текст каждого включённого блока (правится вручную) и кнопка под ним по его
  * месту в очереди. Блоки выше первого незаполненного уже готовы — «Перегенерировать»; первый
@@ -161,7 +166,7 @@ export function GenerationCard({
                   </Text>
                 )}
                 {showRegenerate && (
-                  <Group gap="xs" wrap="nowrap" ml="auto">
+                  <Group gap="xs" justify="flex-end" ml="auto">
                     {useAskUser && (
                       <Button
                         variant="subtle"
@@ -191,6 +196,7 @@ export function GenerationCard({
               <>
                 <Button
                   fullWidth
+                  styles={generateButtonStyles}
                   leftSection={<Sparkles size={18} />}
                   loading={busy && !generatingForced}
                   disabled={buttonsDisabled}
@@ -202,6 +208,7 @@ export function GenerationCard({
                 {useAskUser && (
                   <Button
                     fullWidth
+                    styles={generateButtonStyles}
                     variant="light"
                     leftSection={<MessageCircleQuestion size={18} />}
                     loading={busy && generatingForced}

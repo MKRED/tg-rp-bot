@@ -55,18 +55,18 @@ export function ProposalBlock({ block, proposal, stale, busy, loading, onAccept,
           Блок поменяли после предложения — принять правку нельзя, чтобы не затереть изменения.
         </Text>
       )}
-      <Group gap="xs" wrap="nowrap">
+      <div className={styles.actions}>
         {!stale && (
-          <Button className={styles.grow} onClick={onAccept} loading={loading === "accept"} disabled={busy && loading !== "accept"}>
+          <Button px="sm" className={styles.accept} onClick={onAccept} loading={loading === "accept"} disabled={busy && loading !== "accept"}>
             Принять
           </Button>
         )}
-        <Button variant="default" className={stale ? styles.grow : undefined} onClick={onRedo} disabled={busy}>
+        <Button variant="default" px="sm" onClick={onRedo} disabled={busy}>
           Переделать
         </Button>
         <ActionIcon
           variant="default"
-          size={36}
+          size="xl"
           onClick={onReject}
           loading={loading === "reject"}
           disabled={busy && loading !== "reject"}
@@ -74,7 +74,7 @@ export function ProposalBlock({ block, proposal, stale, busy, loading, onAccept,
         >
           <X size={18} />
         </ActionIcon>
-      </Group>
+      </div>
     </div>
   );
 }

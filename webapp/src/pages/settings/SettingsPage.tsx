@@ -61,8 +61,8 @@ export function SettingsPage() {
       {/* Аккаунт — только в браузере: в Telegram вход по initData, выходить не из чего. */}
       {mode === "browser" && (
         <SettingsCard title="Аккаунт">
-          <Group justify="space-between" wrap="nowrap">
-            <div>
+          <Group justify="space-between">
+            <div style={{ minWidth: 0, overflowWrap: "anywhere" }}>
               <Text fw={500}>{session?.displayName ?? "Вход по логину"}</Text>
               {session?.login && (
                 <Text size="sm" c="dimmed">
@@ -72,6 +72,7 @@ export function SettingsPage() {
             </div>
             <Button
               variant="default"
+              style={{ flexShrink: 0 }}
               loading={loggingOut}
               onClick={() => {
                 setLoggingOut(true);

@@ -13,6 +13,9 @@
 }
 
 .react-flow__controls-button {
+  width: 44px;
+  height: 44px;
+  box-sizing: border-box;
   background: var(--mantine-color-body) !important;
   border-bottom: 1px solid var(--mantine-color-default-border) !important;
   fill: var(--mantine-color-text) !important;

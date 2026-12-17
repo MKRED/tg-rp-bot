@@ -103,7 +103,7 @@ export function PromptEditorTranslateToolbar({
 
   return (
     <div className={styles.translateToolbar}>
-      <div className={`${styles.row} ${styles.wrapRow}`}>
+      <div className={styles.row}>
         <ActionIcon variant="subtle" className={styles.tool} color="gray" size="lg" onClick={onBack} aria-label="К инструментам текста">
           <ChevronLeft size={ICON} />
         </ActionIcon>
@@ -128,6 +128,7 @@ export function PromptEditorTranslateToolbar({
         <Select
           size="sm"
           className={styles.lang}
+          classNames={{ input: styles.langInput }}
           data={LANG_OPTIONS}
           value={sourceLang}
           allowDeselect={false}
@@ -140,6 +141,7 @@ export function PromptEditorTranslateToolbar({
         <Select
           size="sm"
           className={styles.lang}
+          classNames={{ input: styles.langInput }}
           data={LANG_OPTIONS}
           value={targetLang}
           allowDeselect={false}

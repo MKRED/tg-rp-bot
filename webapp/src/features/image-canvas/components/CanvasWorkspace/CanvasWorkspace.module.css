@@ -231,7 +231,7 @@
   min-width: 16px;
   padding: 0 4px;
   border-radius: 4px;
-  font-size: 11px;
+  font-size: var(--mantine-font-size-xs);
   line-height: 16px;
   text-align: center;
   color: var(--mantine-primary-color-contrast);
@@ -244,7 +244,6 @@
 }
 
 .tagChip {
-  display: inline-block;
   padding: 1px 6px;
   border: 1px solid var(--mantine-color-default-border);
   border-radius: var(--mantine-radius-sm);
@@ -252,10 +251,10 @@
 
 .promptTools {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: var(--mantine-spacing-xs);
-  /* ActionIcon выше чипов — подтягиваем строку к полю, чтобы не росла панель. */
+  /* Сокращаем зазор между полем и областью нажатия кнопок. */
   margin-top: -4px;
 }
 
@@ -263,6 +262,13 @@
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
+
+  /* Чип остаётся компактным, нажимать можно по всей высоте кнопки. */
+  & > button {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+  }
 }
 
 /* Вкладка «Варианты»: сетка миниатюр. */

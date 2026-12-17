@@ -1,6 +1,7 @@
 import { Box, Collapse, SegmentedControl, TextInput } from "@mantine/core";
 import { PickerField, type PickerOption } from "../../../../shared/components/PickerField";
 import { PromptEditorField } from "../../../../shared/components/PromptEditorField";
+import responsiveSegments from "../../../../shared/components/ResponsiveSegments.module.css";
 import { SettingsCard } from "../../../../shared/components/SettingsCard";
 import { CharacterAvatar } from "../../../characters";
 import { PersonaAvatar } from "../../../personas";
@@ -62,7 +63,13 @@ export function ContentCard(props: ContentCardProps) {
       {/* Переключатель вида и раскрывашки — один ребёнок Stack карточки: свёрнутые Collapse отдельными
           детьми получили бы gap. Смена вида — одна панель сворачивается, другая раскрывается. */}
       <div>
-        <SegmentedControl fullWidth data={MODE_OPTIONS} value={mode} onChange={(v) => props.onMode(v as EntryMode)} />
+        <SegmentedControl
+          fullWidth
+          classNames={responsiveSegments}
+          data={MODE_OPTIONS}
+          value={mode}
+          onChange={(v) => props.onMode(v as EntryMode)}
+        />
         <Collapse expanded={mode === "character"}>
           <Box pt="md">
             <PickerField

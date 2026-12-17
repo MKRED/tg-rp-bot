@@ -1,4 +1,5 @@
 import { Collapse, NumberInput, SegmentedControl, Stack, Switch, TagsInput } from "@mantine/core";
+import responsiveSegments from "../../../../shared/components/ResponsiveSegments.module.css";
 import { SettingsCard } from "../../../../shared/components/SettingsCard";
 import type { EntryActivation } from "../../types/book";
 import { MAX_ENTRY_FIELD_LENGTH, MAX_KEYWORD_DEPTH, MIN_KEYWORD_DEPTH } from "../../types/book";
@@ -47,6 +48,7 @@ export function ActivationCard({
       <div>
         <SegmentedControl
           fullWidth
+          classNames={responsiveSegments}
           data={ACTIVATION_OPTIONS}
           value={activation}
           onChange={(v) => onActivation(v as EntryActivation)}
