@@ -1,9 +1,7 @@
-/* Галерея тёмная в любой схеме — как просмотр фото в телефоне: сплошной чёрный фон. */
 .root {
   position: fixed;
   inset: 0;
   z-index: 9999;
-  background: var(--mantine-color-black);
   color: var(--mantine-color-white);
   /* Жесты браузера (прокрутка, зум страницы) гасим: пальцем листаем ленту и зумим картинку сами. */
   touch-action: none;
@@ -25,6 +23,8 @@
 .header,
 .strip {
   background: alpha(var(--mantine-color-black), 0.55);
+  /* Текст страницы под полупрозрачной галереей не должен сливаться с подписями на панелях. */
+  backdrop-filter: blur(6px);
 }
 
 /* Тап по картинке прячет панели и стрелки: плавно гаснут и не ловят касания. Место под картинкой не
@@ -49,10 +49,10 @@
 .top {
   top: 0;
   pointer-events: none;
+}
 
-  & > * {
-    pointer-events: auto;
-  }
+.root[data-chrome="true"] .top > * {
+  pointer-events: auto;
 }
 
 .header {
@@ -128,6 +128,7 @@
 
   &[data-loaded="false"] {
     opacity: 0;
+    pointer-events: none;
   }
 }
 

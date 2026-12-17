@@ -1,4 +1,4 @@
-import { ActionIcon } from "@mantine/core";
+import { ActionIcon, Overlay } from "@mantine/core";
 import { type AnimationPlaybackControls, animate, motion, useIsPresent, useMotionValue } from "framer-motion";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -34,13 +34,13 @@ interface ImageGalleryProps {
 }
 
 /**
- * Полноэкранный просмотр картинок как в галерее телефона: чёрный фон, шапка как в просмотре фото Telegram
+ * Полноэкранный просмотр картинок с подложкой редактора промптов и шапкой как в просмотре фото Telegram
  * («←», подпись, меню «⋮» с отправкой в чат или скачиванием, под ней «2 из 5»), картинка едет за пальцем
  * и соседняя въезжает следом, снизу полоса миниатюр. Одна картинка — без счётчика, полосы и листания.
- * Зум — пинч, двойной тап, колесо; в зуме палец двигает картинку, а не ленту. Одиночный тап прячет и
- * возвращает панели. На компьютере — стрелки по краям и клавиши ←/→. Закрытие — «←», Esc, «Назад»
- * (Telegram, системная на телефоне, браузер). Рендерится в body через portal; AnimatePresence в
- * родителе даёт плавное закрытие.
+ * Зум — пинч, двойной тап, колесо. В зуме палец двигает картинку. Тап по картинке прячет и возвращает
+ * панели, тап по фону закрывает просмотр. На компьютере — стрелки по краям и клавиши ←/→.
+ * Закрыть можно и через «←», Esc, «Назад» (Telegram, системная на телефоне, браузер).
+ * Рендерится в body через portal. AnimatePresence в родителе даёт плавное закрытие.
  */
 export function ImageGallery({ items, index, onIndexChange, onClose }: ImageGalleryProps) {
   // Свой индекс: смену слайда после анимации ленты нужно применить в тот же кадр, что и сброс сдвига.
@@ -122,6 +122,7 @@ export function ImageGallery({ items, index, onIndexChange, onClose }: ImageGall
   // Пинч, перетаскивание приближенной картинки и колесо — у текущего слайда.
   const zoomGestures = useZoomGestures(zoomRef, stageRef);
   const tap = useTaps({
+    onBackdropTap: onClose,
     onTap: () => setChrome((v) => !v),
     onDoubleTap: (cx, cy) => zoomRef.current?.toggleAt(zoomGestures.toStage(cx, cy)),
   });
@@ -166,6 +167,7 @@ export function ImageGallery({ items, index, onIndexChange, onClose }: ImageGall
       exit={{ opacity: 0 }}
       transition={MOTION_TRANSITION}
     >
+      <Overlay zIndex={-1} />
       <GalleryHeader
         caption={item?.caption}
         counter={items.length > 1 ? `${target + 1} из ${items.length}` : undefined}
@@ -191,6 +193,7 @@ export function ImageGallery({ items, index, onIndexChange, onClose }: ImageGall
           onPointerDown(e);
           zoomGestures.onPointerDown(e);
         }}
+        onPointerMove={tap.onPointerMove}
         onPointerUp={tap.onPointerUp}
         onPointerCancel={tap.onPointerCancel}
       >
