@@ -41,13 +41,13 @@ export function StoryPage() {
   const { translate, retranslate, removeTranslation, autoTranslatingIds, suppressAutoTranslate } =
     useStoryTranslation(storyId, messages, setMessages, settings, Boolean(story));
 
-  // Готовый бит подменяет потоковый — без анимации появления (мелькание текста).
-  const handleBeatDone = useCallback((beat: StoryMessage) => feedRef.current?.markAnimated(beat.id), []);
+  // Подтверждение директивы и готовый бит заменяют уже показанный текст без мерцания.
+  const handleMessageConfirmed = useCallback((message: StoryMessage) => feedRef.current?.markAnimated(message.id), []);
   const handleDirectiveLost = useCallback((directive: string) => inputRef.current?.setDraft(directive), []);
-  const { advance, regenerate, sending, streamingText, statusPhase } = useStoryGeneration(storyId, {
+  const { advance, regenerate, sending, pendingDirective, streamingText, statusPhase } = useStoryGeneration(storyId, {
     setMessages,
     reload,
-    onBeatDone: handleBeatDone,
+    onMessageConfirmed: handleMessageConfirmed,
     onDirectiveLost: handleDirectiveLost,
   });
 
@@ -129,6 +129,7 @@ export function StoryPage() {
         loading={loading}
         error={story ? null : error}
         onRetry={retry}
+        pendingDirective={pendingDirective}
         streamingText={streamingText}
         statusPhase={statusPhase}
         renderMessage={(m) => {

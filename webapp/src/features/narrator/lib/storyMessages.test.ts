@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { StoryMessage, StorySettings } from "../types/story";
-import { followsContinue, storyTranslateFlags, withStoryTranslation } from "./storyMessages";
+import { followsContinue, mergeStoryTranslations, storyTranslateFlags, withStoryTranslation } from "./storyMessages";
 
 const msg = (id: number, over: Partial<StoryMessage> = {}): StoryMessage => ({
   id,
@@ -35,6 +35,37 @@ describe("withStoryTranslation", () => {
   it("убирает перевод при null", () => {
     const next = withStoryTranslation([msg(1, { translations: { en: "hi", de: "x" } })], 1, "en", null);
     expect(next[0]?.translations).toEqual({ de: "x" });
+  });
+});
+
+describe("mergeStoryTranslations", () => {
+  it("сохраняет автоперевод, пришедший во время загрузки истории, вместе с новым битом", () => {
+    const before = [msg(1, { role: "user", kind: "directive" })];
+    const current = withStoryTranslation(before, 1, "ru", "Открой письмо");
+    const incoming = [...before, msg(2)];
+    expect(mergeStoryTranslations(before, current, incoming)).toEqual([...current, msg(2)]);
+    expect(incoming[0]?.translations).toBeNull();
+  });
+
+  it("учитывает повторный перевод и удаление, остальные языки берёт с сервера", () => {
+    const before = [msg(1, { translations: { ru: "старый", en: "hello", de: "alt" } })];
+    const updated = withStoryTranslation(before, 1, "ru", "новый");
+    const current = withStoryTranslation(updated, 1, "en", null);
+    const incoming = [msg(1, { translations: { ru: "старый", en: "hello", de: "neu" } })];
+    expect(mergeStoryTranslations(before, current, incoming)[0]?.translations).toEqual({ ru: "новый", de: "neu" });
+  });
+
+  it("не возвращает удалённый ход и не переносит перевод на изменённый текст", () => {
+    const before = [msg(1), msg(2)];
+    const current = before.map((m) => ({ ...m, translations: { ru: "перевод" } }));
+    const incoming = [msg(1, { content: "правка" }), msg(3)];
+    expect(mergeStoryTranslations(before, current, incoming)).toEqual(incoming);
+  });
+
+  it("не восстанавливает устаревший локальный кэш, если за время запроса переводы не менялись", () => {
+    const before = [msg(1, { translations: { ru: "старый" } })];
+    const incoming = [msg(1)];
+    expect(mergeStoryTranslations(before, before, incoming)).toBe(incoming);
   });
 });
 

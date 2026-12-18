@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ApiError } from "../../../shared/api/client";
 import { getStory } from "../api/stories-api";
+import { mergeStoryTranslations } from "../lib/storyMessages";
 import type { StoryDetail, StoryMessage } from "../types/story";
 
 /** Чем кончилась первая загрузка: ошибкой сети/сервера (можно повторить) или «нет такой истории». */
@@ -19,22 +20,30 @@ export function useStory(id: number) {
   const [error, setError] = useState<StoryLoadError | null>(null);
   const [attempt, setAttempt] = useState(0);
 
+  // Генерация может вызвать reload из старого замыкания. Нужна лента на момент запроса.
+  const messagesRef = useRef(messages);
+  useLayoutEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
+
   // onApplied вызывается в том же setState-батче, что и setStory/setMessages — чтобы вызывающий
   // мог снять стримящийся текст одновременно с появлением реального бита (без «дёрганья» ленты:
   // иначе сначала исчезает стрим → лента короче → скролл прыгает вверх, потом приходит бит → вниз).
-  // Бросает при неудаче — onApplied зовётся и тогда, чтобы потоковый бит не «застрял».
+  // При ошибке передаём null вместо пути, чтобы вызывающий всё равно мог снять потоковый бит.
   const reload = useCallback(
-    (onApplied?: () => void) =>
-      getStory(id)
+    (onApplied?: (messages: StoryMessage[] | null) => void) => {
+      const before = messagesRef.current;
+      return getStory(id)
         .then((res) => {
           setStory(res.story);
-          setMessages(res.story.messages);
-          onApplied?.();
+          setMessages((current) => mergeStoryTranslations(before, current, res.story.messages));
+          onApplied?.(res.story.messages);
         })
         .catch((err: unknown) => {
-          onApplied?.();
+          onApplied?.(null);
           throw err;
-        }),
+        });
+    },
     [id],
   );
 

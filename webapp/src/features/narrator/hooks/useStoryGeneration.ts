@@ -6,20 +6,14 @@ import type { StoryMessage } from "../types/story";
 interface GenerationOptions {
   setMessages: Dispatch<SetStateAction<StoryMessage[]>>;
   /** Тихо перезапросить историю; onApplied — в том же батче, что и новая лента. Бросает при неудаче. */
-  reload: (onApplied?: () => void) => Promise<void>;
-  /** Готовый бит пришёл — до того, как он попадёт в ленту (лента не анимирует его появление). */
-  onBeatDone?: (beat: StoryMessage) => void;
-  /** Ход не дошёл до сервера (директива не появилась в ленте) — вернуть её текст в поле. */
+  reload: (onApplied?: (messages: StoryMessage[] | null) => void) => Promise<void>;
+  /** Подтверждённое сообщение подменяет уже видимую директиву или потоковый бит без повторной анимации. */
+  onMessageConfirmed?: (message: StoryMessage) => void;
+  /** Директива не подтвердилась или сервер откатил ход — вернуть текст в поле. */
   onDirectiveLost?: (directive: string) => void;
 }
 
 const NETWORK_ERROR = "Не удалось получить ответ — проверьте соединение и попробуйте ещё раз";
-
-/** Чем кончилась генерация, если бит так и не пришёл. */
-interface FailInfo {
-  /** Ход пользователя (директива / «Дальше») уже в ленте. */
-  userMessageShown: boolean;
-}
 
 /**
  * Генерация следующего бита: «Дальше»/директива и перегенерация последнего бита. Держит текст потока
@@ -27,18 +21,24 @@ interface FailInfo {
  */
 export function useStoryGeneration(
   storyId: number,
-  { setMessages, reload, onBeatDone, onDirectiveLost }: GenerationOptions,
+  { setMessages, reload, onMessageConfirmed, onDirectiveLost }: GenerationOptions,
 ) {
   const { showToast } = useToast();
   const [sending, setSending] = useState(false);
+  // До userMessage показываем текст без id для перевода. Пустая строка — «Дальше», null — нет ожидающего хода.
+  const [pendingDirective, setPendingDirective] = useState<string | null>(null);
   const [streamingText, setStreamingText] = useState<string | null>(null);
   const [statusPhase, setStatusPhase] = useState<string | null>(null);
 
   // Пересинхронизация после генерации. Поток снимаем в том же батче, что и новую ленту, — иначе лента
   // на миг укоротилась бы (скролл вверх) до прихода бита (скролл обратно вниз).
   const resync = useCallback(
-    () =>
-      reload(() => setStreamingText(null)).catch((err) => {
+    (onLoaded?: (messages: StoryMessage[]) => void) =>
+      reload((messages) => {
+        setStreamingText(null);
+        setPendingDirective(null);
+        if (messages) onLoaded?.(messages);
+      }).catch((err) => {
         console.error("Failed to reload story", err);
         showToast({ type: "error", message: "Не удалось обновить историю" });
       }),
@@ -46,10 +46,13 @@ export function useStoryGeneration(
   );
 
   const run = useCallback(
-    async (start: (events: StoryStreamEvents) => Promise<void>, onFail: (info: FailInfo) => Promise<void> | void) => {
+    async (
+      start: (events: StoryStreamEvents) => Promise<void>,
+      onFail: (confirmedId: number | null) => Promise<void> | void,
+    ) => {
       setSending(true);
       setStreamingText("");
-      let userMessageShown = false;
+      let confirmedId: number | null = null;
       let finished = false;
       // Пересинхронизацию дожидаемся до снятия sending: иначе новый ход, начатый пока reload в полёте,
       // получил бы поздний onApplied — тот оборвал бы его поток и затёр бы его директиву в ленте.
@@ -59,13 +62,17 @@ export function useStoryGeneration(
         finished = true;
         setStatusPhase(null);
         setStreamingText(null);
+        setPendingDirective(null);
         showToast({ type: "error", message });
-        pending = Promise.resolve(onFail({ userMessageShown }));
+        pending = Promise.resolve(onFail(confirmedId));
       };
       try {
         await start({
           onUserMessage: (msg) => {
-            userMessageShown = true;
+            if (finished || confirmedId !== null) return;
+            confirmedId = msg.id;
+            if (msg.kind === "directive") onMessageConfirmed?.(msg);
+            setPendingDirective(null);
             setMessages((prev) => [...prev, msg]);
           },
           onStatus: setStatusPhase,
@@ -77,7 +84,7 @@ export function useStoryGeneration(
           onDone: (beat) => {
             finished = true;
             setStatusPhase(null);
-            onBeatDone?.(beat);
+            onMessageConfirmed?.(beat);
             pending = resync();
           },
           onError: fail,
@@ -93,20 +100,25 @@ export function useStoryGeneration(
         setSending(false);
       }
     },
-    [setMessages, showToast, onBeatDone, resync],
+    [setMessages, showToast, onMessageConfirmed, resync],
   );
 
   /** Пустая директива — «Дальше», иначе — режиссёрская директива. */
   const advance = useCallback(
     (directive: string) => {
       if (sending) return;
+      setPendingDirective(directive);
       void run(
         (events) => advanceStory(storyId, directive, events),
-        ({ userMessageShown }) => {
-          // Ход уже в ленте, а бит не пришёл — сверяемся с сервером, что у него осталось. Ход не дошёл —
-          // набранная директива не должна пропасть.
-          if (userMessageShown) return resync();
-          if (directive) onDirectiveLost?.(directive);
+        (confirmedId) => {
+          if (confirmedId === null) {
+            if (directive) onDirectiveLost?.(directive);
+            return;
+          }
+          // При ошибке генерации сервер откатывает ход. При обрыве сети ход мог сохраниться.
+          return resync((messages) => {
+            if (directive && !messages.some((m) => m.id === confirmedId)) onDirectiveLost?.(directive);
+          });
         },
       );
     },
@@ -127,5 +139,5 @@ export function useStoryGeneration(
     [sending, run, storyId, setMessages, resync],
   );
 
-  return { advance, regenerate, sending, streamingText, statusPhase };
+  return { advance, regenerate, sending, pendingDirective, streamingText, statusPhase };
 }
