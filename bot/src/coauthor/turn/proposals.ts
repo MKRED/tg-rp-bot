@@ -27,15 +27,17 @@ export function proposeEdit(state: CoauthorState, cards: CoauthorCardData[], arg
   if (!args.content) return error("content is empty — blocks cannot be cleared");
   if (args.content === block.content) return error("content is identical to the current block — nothing to propose");
 
-  for (const p of state.proposals) {
-    if (p.status === "pending" && p.cardId === card.id && p.blockId === block.id) p.status = "superseded";
-  }
+  const previous = state.proposals.find(
+    (p) => p.status === "pending" && p.cardId === card.id && p.blockId === block.id,
+  );
+  if (previous) previous.status = "superseded";
   const proposal: CoauthorProposal = {
     id: `p${state.nextProposalId++}`,
     cardId: card.id,
     blockId: block.id,
     content: args.content,
     baseContent: block.content,
+    replacesProposalId: previous?.id ?? null,
     status: "pending",
   };
   state.proposals.push(proposal);

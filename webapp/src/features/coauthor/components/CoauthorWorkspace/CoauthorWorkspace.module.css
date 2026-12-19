@@ -13,6 +13,11 @@
   flex-direction: column;
 }
 
+/* Нижний отступ нужен и кнопкам вопросов, когда поле чата скрыто. */
+.chatPane {
+  padding-bottom: var(--tg-viewport-safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
+}
+
 /* Телефон: видна только панель активной вкладки. */
 @media (max-width: 61.99em) {
   .body[data-tab="chat"] .cardsPane,

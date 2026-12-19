@@ -1,6 +1,23 @@
 import { describe, expect, it } from "vitest";
 import { emptyCoauthorState, parseCoauthorState, serializeCoauthorState } from "./state.js";
 
+describe("parseCoauthorState", () => {
+  it("восстанавливает версии старых чатов отдельно по каждому блоку до решения автора", () => {
+    const base = { cardId: 1, blockId: "main", baseContent: "", content: "A", status: "superseded" };
+    const proposals = [
+      { ...base, id: "p1" },
+      { ...base, id: "p2", cardId: 2 },
+      { ...base, id: "p3", blockId: "voice" },
+      { ...base, id: "p4" },
+      { ...base, id: "p5", status: "rejected" },
+      { ...base, id: "p6", status: "pending" },
+      { ...base, id: "p7", cardId: 2, status: "pending", replacesProposalId: null },
+    ];
+    const state = parseCoauthorState(JSON.stringify({ proposals }));
+    expect(state.proposals.map((p) => p.replacesProposalId)).toEqual([null, null, null, "p1", "p4", null, null]);
+  });
+});
+
 describe("serializeCoauthorState", () => {
   it("рассуждение сохраняется только у текущего хода — его требует продолжение после вопросов", () => {
     const state = emptyCoauthorState();

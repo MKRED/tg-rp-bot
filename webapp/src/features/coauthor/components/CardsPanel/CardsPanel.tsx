@@ -1,6 +1,8 @@
 import { Button, Text, UnstyledButton } from "@mantine/core";
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import type { CoauthorLiveItem } from "@tg-rp-bot/shared";
 import { isStale, pendingCountByCard, pendingProposals, proposalFor, waitingLabel } from "../../lib/proposals";
+import { proposalToolLabels } from "../../lib/steps";
 import type { CoauthorBlock, CoauthorChat, CoauthorProposal } from "../../types/coauthor";
 import { PlainBlock } from "./PlainBlock";
 import { ProposalBlock } from "./ProposalBlock";
@@ -8,13 +10,14 @@ import styles from "./CardsPanel.module.css";
 
 interface CardsPanelProps {
   chat: CoauthorChat;
+  live: CoauthorLiveItem[];
   selectedCardId: number;
   onSelect: (cardId: number) => void;
   /** Ход ИИ или решение уже идёт — кнопки решений недоступны (сервер ответил бы busy). */
   busy: boolean;
   onReview: (proposalIds: string[], accept: boolean) => void;
   onOpenBlock: (cardId: number, block: CoauthorBlock) => void;
-  onRedo: (proposal: CoauthorProposal) => void;
+  onRedo?: (proposal: CoauthorProposal) => void;
 }
 
 /**
@@ -22,7 +25,9 @@ interface CardsPanelProps {
  * карточки. Блок с правкой показывает diff и решения. «Принять все» — все ждущие правки всех
  * карточек, кроме устаревших (их не принять).
  */
-export function CardsPanel({ chat, selectedCardId, onSelect, busy, onReview, onRedo, onOpenBlock }: CardsPanelProps) {
+export function CardsPanel({ chat, live, selectedCardId, onSelect, busy, onReview, onRedo, onOpenBlock }: CardsPanelProps) {
+  const savedLabels = useMemo(() => proposalToolLabels(chat.feed), [chat.feed]);
+  const liveLabels = useMemo(() => proposalToolLabels(live), [live]);
   const counts = pendingCountByCard(chat);
   const pending = pendingProposals(chat);
   const acceptable = pending.filter((p) => !isStale(chat, p));
@@ -79,12 +84,13 @@ export function CardsPanel({ chat, selectedCardId, onSelect, busy, onReview, onR
               key={block.id}
               block={block}
               proposal={proposal}
+              toolLabel={liveLabels.get(proposal.id) ?? savedLabels.get(proposal.id)}
               stale={isStale(chat, proposal)}
               busy={busy}
               loading={busy && acting?.id === proposal.id ? (acting.accept ? "accept" : "reject") : null}
               onAccept={() => decide([proposal.id], true)}
               onReject={() => decide([proposal.id], false)}
-              onRedo={() => onRedo(proposal)}
+              onRedo={onRedo ? () => onRedo(proposal) : undefined}
             />
           ) : (
             <PlainBlock key={block.id} block={block} onOpen={() => onOpenBlock(card.id, block)} />

@@ -1,30 +1,47 @@
-import { Loader, Text } from "@mantine/core";
-import { BookOpen, List, PenLine, Search } from "lucide-react";
+import { Loader, Text, UnstyledButton } from "@mantine/core";
+import { BookOpen, ChevronRight, FileText, List, PenLine, Search } from "lucide-react";
 import { stepLabel } from "../../lib/steps";
-import type { CoauthorCard, CoauthorStep } from "../../types/coauthor";
+import type { CoauthorChat, CoauthorStep } from "../../types/coauthor";
 import styles from "./CoauthorFeed.module.css";
 
-const ICONS = { cards: List, card: BookOpen, search: Search, edit: PenLine } as const;
+const ICONS = { cards: List, card: BookOpen, search: Search, edit_block: FileText, apply_patch: PenLine } as const;
 
 interface StepsListProps {
   steps: CoauthorStep[];
-  cards: CoauthorCard[];
+  chat: CoauthorChat;
+  onOpen: (cardId: number, blockId: string) => void;
 }
 
-/** Шаги хода ИИ. Неудачные вызовы не показываем: модель получает ошибку и исправляется сама, это не событие для пользователя. */
-export function StepsList({ steps, cards }: StepsListProps) {
-  const visible = steps.filter((s) => s.status !== "failed");
-  if (visible.length === 0) return null;
+/** Заменённая версия остаётся в ленте обычным серым шагом без перехода в карточку. */
+export function StepsList({ steps, chat, onOpen }: StepsListProps) {
   return (
     <ul className={styles.steps}>
-      {visible.map((step) => {
-        const Icon = ICONS[step.kind];
+      {steps.map((step, index) => {
+        const Icon = ICONS[step.kind === "edit" ? step.tool : step.kind] ?? PenLine;
+        const proposal = step.kind === "edit" ? chat.proposals.find((p) => p.id === step.proposalId) : undefined;
+        const label = stepLabel(step, chat.cards, proposal);
+        const running = step.status === "running";
+        const canOpen = step.kind === "edit" && step.status === "done" && proposal?.status !== "superseded" &&
+          chat.cards.some((card) => card.id === step.cardId && card.blocks.some((block) => block.id === step.blockId));
+        const content = (
+          <>
+            <span className={styles.stepIcon} aria-hidden>
+              {running && step.kind !== "edit" ? <Loader size={14} /> : <Icon size={14} />}
+            </span>
+            <Text component="span" size="sm" className={styles.stepLabel}>{label}</Text>
+            {running && step.kind === "edit" && <Loader className={styles.stepEnd} size={14} aria-hidden />}
+          </>
+        );
         return (
-          <li key={step.id} className={styles.step}>
-            <span className={styles.stepIcon}>{step.status === "running" ? <Loader size={14} /> : <Icon size={14} aria-hidden />}</span>
-            <Text size="sm" c={step.status === "running" ? undefined : "dimmed"} className={styles.stepLabel}>
-              {stepLabel(step, cards)}
-            </Text>
+          <li key={`${index}-${step.id}`} data-edit={step.kind === "edit" || undefined} aria-busy={running || undefined}>
+            {canOpen ? (
+              <UnstyledButton className={styles.step} onClick={() => onOpen(step.cardId, step.blockId)}>
+                {content}
+                <ChevronRight className={styles.stepEnd} size={14} aria-hidden />
+              </UnstyledButton>
+            ) : (
+              <div className={styles.step}>{content}</div>
+            )}
           </li>
         );
       })}

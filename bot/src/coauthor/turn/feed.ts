@@ -1,10 +1,8 @@
 import type { CoauthorFeedItem, CoauthorStep } from "@tg-rp-bot/shared";
 import { ASK_USER_DECLINED_ANSWER, parseAskUserArguments } from "../../cards/generation/ask-user-tool.js";
-import { proposalIdsInResult } from "./budget.js";
-import { isAutoListCall } from "./card-context/index.js";
 import type { CoauthorState } from "./state.js";
 import { callSteps } from "./steps.js";
-import { APPLY_PATCH_TOOL_NAME, ASK_USER_TOOL_NAME, EDIT_BLOCK_TOOL_NAME } from "./tools.js";
+import { ASK_USER_TOOL_NAME } from "./tools.js";
 
 function parseJson(raw: string | undefined): Record<string, unknown> | undefined {
   if (!raw) return undefined;
@@ -16,77 +14,79 @@ function parseJson(raw: string | undefined): Record<string, unknown> | undefined
   }
 }
 
-/**
- * Лента чата для экрана из истории протокола: сообщения пользователя (без служебного [Review]),
- * текст ответов модели, вопросы ask_user с ответами и правки, предложенные за ход. Правки одного
- * хода подряд склеиваются в один элемент — на экране это одна плашка «N правок». Шаги одного сообщения
- * пользователя — один элемент на месте первого шага: хранить их отдельно не нужно, всё есть в вызовах.
- */
+/** Лента в порядке показа. Группируем только соседние шаги, не перенося их через текст и вопросы. */
 export function buildFeed(state: CoauthorState): CoauthorFeedItem[] {
-  const results = new Map<string, string>();
-  for (const m of state.messages) if (m.role === "tool") results.set(m.toolCallId, m.content);
-  // На паузе ask_user результаты остальных вызовов раунда ещё не в истории.
-  for (const [id, content] of Object.entries(state.pending?.results ?? {})) results.set(id, content);
-
   const feed: CoauthorFeedItem[] = [];
-  const pushEdits = (ids: string[]) => {
-    if (ids.length === 0) return;
+  const pushText = (text: string) => {
+    if (!text) return;
     const last = feed.at(-1);
-    if (last?.kind === "edits") last.proposalIds.push(...ids);
-    else feed.push({ kind: "edits", proposalIds: ids });
+    if (last?.kind === "assistant") last.text += text;
+    else feed.push({ kind: "assistant", text });
+  };
+  const pushStep = (step: CoauthorStep) => {
+    const last = feed.at(-1);
+    if (last?.kind === "steps") last.steps.push(step);
+    else feed.push({ kind: "steps", steps: [step] });
   };
 
-  let turnSteps: CoauthorStep[] | undefined;
-  for (const m of state.messages) {
+  for (let i = 0; i < state.messages.length; i++) {
+    const m = state.messages[i]!;
     if (m.role === "user") {
       feed.push({ kind: "user", text: m.content });
-      turnSteps = undefined;
       continue;
     }
     if (m.role !== "assistant") continue;
     if (!("toolCalls" in m)) {
-      if (m.content) feed.push({ kind: "assistant", text: m.content });
+      pushText(m.content);
       continue;
     }
-    const steps = m.toolCalls.flatMap((call) => {
-      // Синтетический list_cards в начале хода — не действие модели, на экране его нет.
-      if (isAutoListCall(call.id)) return [];
-      const raw = { id: call.id, name: call.function.name, arguments: call.function.arguments };
-      return callSteps(raw, results.get(call.id) ?? "{}").filter((step) => step.status !== "failed");
-    });
-    if (steps.length > 0) {
-      if (!turnSteps) {
-        turnSteps = [];
-        feed.push({ kind: "steps", steps: turnSteps });
-      }
-      turnSteps.push(...steps);
-    }
-    if (m.content?.trim()) feed.push({ kind: "assistant", text: m.content.trim() });
 
-    const edits: string[] = [];
+    // Идентификаторы вызовов могут повторяться в разных раундах. Берём только результаты этого раунда.
+    const pending = i === state.messages.length - 1 ? state.pending : undefined;
+    const results = new Map(Object.entries(pending?.results ?? {}));
+    for (let j = i + 1; j < state.messages.length; j++) {
+      const result = state.messages[j]!;
+      if (result.role !== "tool") break;
+      results.set(result.toolCallId, result.content);
+    }
+
+    const steps = new Map<string, CoauthorStep>();
     for (const call of m.toolCalls) {
-      if (call.function.name === EDIT_BLOCK_TOOL_NAME || call.function.name === APPLY_PATCH_TOOL_NAME) {
-        edits.push(...proposalIdsInResult(results.get(call.id) ?? "{}"));
-        continue;
+      const raw = { id: call.id, name: call.function.name, arguments: call.function.arguments };
+      for (const step of callSteps(raw, results.get(call.id) ?? "{}")) {
+        if (step.status === "done") steps.set(step.id, step);
       }
+    }
+
+    // Обычно текст раунда предшествует вызовам. Если шаг был виден посреди текста, оставляем его там.
+    const text = m.content ?? "";
+    let start = 0;
+    for (const { id, offset } of m.stepOffsets ?? []) {
+      const step = steps.get(id);
+      if (!step) continue;
+      pushText(text.slice(start, offset));
+      start = offset;
+      pushStep(step);
+      steps.delete(id);
+    }
+    pushText(text.slice(start));
+    for (const step of steps.values()) pushStep(step);
+
+    // Карусель появляется после выполнения остальных инструментов раунда.
+    for (const call of m.toolCalls) {
       if (call.function.name !== ASK_USER_TOOL_NAME) continue;
-      const pending = state.pending?.toolCallId === call.id ? state.pending : undefined;
-      const questions = pending?.questions ?? parseAskUserArguments(call.function.arguments);
-      if (!questions) continue;
-      if (pending) {
-        feed.push({ kind: "questions", questions, answers: null });
+      if (pending?.toolCallId === call.id) {
+        feed.push({ kind: "questions", questions: pending.questions, answers: null });
         continue;
       }
+      const questions = parseAskUserArguments(call.function.arguments);
       const result = parseJson(results.get(call.id));
-      // Вызов, отклонённый ошибкой (второй ask_user за ход), вопросом на экране не был.
-      if (!result || !Array.isArray(result.answers)) continue;
-      // Маркер отказа — для модели; на экране неотвеченный вопрос — пустой ответ.
+      if (!questions || !Array.isArray(result?.answers)) continue;
       const answers = (result.answers as Array<{ answer?: unknown }>).map((a) =>
         typeof a.answer === "string" && a.answer !== ASK_USER_DECLINED_ANSWER ? a.answer : "",
       );
       feed.push({ kind: "questions", questions, answers, ...(result.skipped === true && { skipped: true }) });
     }
-    pushEdits(edits);
   }
   return feed;
 }

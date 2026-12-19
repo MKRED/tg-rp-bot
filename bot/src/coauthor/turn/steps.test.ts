@@ -10,6 +10,7 @@ describe("callStep", () => {
       id: "c1",
       status: "running",
       kind: "edit",
+      tool: "edit_block",
       cardId: 12,
       blockId: "fears",
     });
@@ -53,7 +54,7 @@ describe("callSteps — apply_patch", () => {
 
   it("по шагу на блок; пока стримится — только законченные строки путей", () => {
     expect(callSteps(patch("*** Begin Patch\n*** Update File: cards/3/look.md\n@@\n-a\n*** Update File: cards/4/lo"))).toEqual([
-      { id: "p1:3:look", status: "running", kind: "edit", cardId: 3, blockId: "look" },
+      { id: "p1:3:look", status: "running", kind: "edit", tool: "apply_patch", cardId: 3, blockId: "look" },
     ]);
     expect(callSteps(patch(two), '{"ok":true,"proposals":[]}').map((s) => [s.id, s.status])).toEqual([
       ["p1:3:look", "done"],

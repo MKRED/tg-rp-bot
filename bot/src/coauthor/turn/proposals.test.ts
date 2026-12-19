@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CoauthorCardData } from "./prompt.js";
 import { dropOrphanedProposals, proposeEdit, reviewNote } from "./proposals.js";
-import { emptyCoauthorState } from "./state.js";
+import { emptyCoauthorState, parseCoauthorState, serializeCoauthorState } from "./state.js";
 
 const cards: CoauthorCardData[] = [
   {
@@ -29,7 +29,19 @@ describe("proposeEdit", () => {
     const state = emptyCoauthorState();
     proposeEdit(state, cards, { cardId: 1, blockId: "fears", content: "A" });
     proposeEdit(state, cards, { cardId: 1, blockId: "fears", content: "B" });
-    expect(state.proposals.map((p) => p.status)).toEqual(["superseded", "pending"]);
+    expect(state.proposals).toMatchObject([
+      { status: "superseded", baseContent: "", replacesProposalId: null },
+      { status: "pending", baseContent: "", replacesProposalId: "p1" },
+    ]);
+  });
+
+  it("после удаления и возврата карточки заполнение не продолжает снятую правку", () => {
+    const state = emptyCoauthorState();
+    proposeEdit(state, cards, { cardId: 1, blockId: "fears", content: "A" });
+    dropOrphanedProposals(state, []);
+    proposeEdit(state, cards, { cardId: 1, blockId: "fears", content: "B" });
+    const saved = parseCoauthorState(serializeCoauthorState(state));
+    expect(saved.proposals[1]?.replacesProposalId).toBeNull();
   });
 
   it("неизвестные id, пустой и неизменённый текст — ошибка для модели", () => {

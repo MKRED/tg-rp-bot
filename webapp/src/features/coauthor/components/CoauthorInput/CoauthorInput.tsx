@@ -14,10 +14,15 @@ interface CoauthorInputProps {
   onSend: (text: string) => Promise<boolean>;
   /** ИИ отвечает — отправка недоступна. */
   busy: boolean;
+  /** Пока открыты вопросы, свободный текст вводится в «Дополнении». */
+  questionsPending: boolean;
 }
 
-/** Поле сообщения соавтору. Нижний отступ safe area — здесь: поле — нижний элемент экрана. */
-export const CoauthorInput = forwardRef<CoauthorInputHandle, CoauthorInputProps>(function CoauthorInput({ onSend, busy }, ref) {
+/** Поле сообщения соавтору. */
+export const CoauthorInput = forwardRef<CoauthorInputHandle, CoauthorInputProps>(function CoauthorInput(
+  { onSend, busy, questionsPending },
+  ref,
+) {
   const [value, setValue] = useState("");
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -33,9 +38,13 @@ export const CoauthorInput = forwardRef<CoauthorInputHandle, CoauthorInputProps>
     },
   }));
 
+  // Скрываем панель внутри компонента, чтобы сохранить черновик до конца вопросов.
+  if (questionsPending) return null;
+
   const text = value.trim();
+  const canSend = !busy && text.length > 0;
   const submit = async () => {
-    if (busy || !text) return;
+    if (!canSend) return;
     setValue("");
     // Упавший ход сервер не сохраняет — возвращаем текст, чтобы не набирать заново.
     if (!(await onSend(text))) setValue(text);
@@ -65,7 +74,7 @@ export const CoauthorInput = forwardRef<CoauthorInputHandle, CoauthorInputProps>
             }
           }}
         />
-        <ActionIcon size={44} radius="xl" onClick={() => void submit()} loading={busy} disabled={!text && !busy} aria-label="Отправить">
+        <ActionIcon size={44} radius="xl" onClick={() => void submit()} loading={busy} disabled={!canSend} aria-label="Отправить">
           <ArrowUp size={22} />
         </ActionIcon>
       </div>

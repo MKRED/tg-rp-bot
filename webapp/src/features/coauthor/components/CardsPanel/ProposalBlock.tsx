@@ -8,6 +8,7 @@ import styles from "./CardsPanel.module.css";
 interface ProposalBlockProps {
   block: CoauthorBlock;
   proposal: CoauthorProposal;
+  toolLabel?: string;
   /** Блок изменили после предложения — принять нельзя, только отклонить или попросить переделать. */
   stale: boolean;
   busy: boolean;
@@ -15,28 +16,28 @@ interface ProposalBlockProps {
   loading: "accept" | "reject" | null;
   onAccept: () => void;
   onReject: () => void;
-  onRedo: () => void;
+  onRedo?: () => void;
 }
 
 /**
  * Блок с предложенной правкой. Diff — от текста на момент предложения: видно ровно то, что изменил ИИ.
  * Заполнение пустого блока — весь текст новый, переключатель «было/стало» там не нужен.
  */
-export function ProposalBlock({ block, proposal, stale, busy, loading, onAccept, onReject, onRedo }: ProposalBlockProps) {
+export function ProposalBlock({ block, proposal, toolLabel, stale, busy, loading, onAccept, onReject, onRedo }: ProposalBlockProps) {
   const [mode, setMode] = useState<DiffMode>("changes");
-  const isFill = !proposal.baseContent.trim();
+  const emptyBase = !proposal.baseContent.trim();
 
   return (
-    <div className={styles.block} data-proposal>
-      <Group gap="xs" wrap="nowrap">
-        <Text size="sm" fw={600} c="dimmed" className={styles.blockTitle}>
+    <div className={styles.block} data-proposal data-block-id={block.id} tabIndex={-1}>
+      <Group gap="xs">
+        <Text size="sm" fw={600} c="dimmed" className={styles.blockTitle} miw="min(100%, 6rem)">
           {block.title}
         </Text>
         <Badge variant="light" color={stale ? "orange" : undefined}>
-          {stale ? "блок изменён" : isFill ? "заполнение" : "правка ИИ"}
+          {stale ? "блок изменён" : toolLabel ?? "Правка ИИ"}
         </Badge>
       </Group>
-      {!isFill && (
+      {!emptyBase && (
         <SegmentedControl
           size="xs"
           className={styles.diffToggle}
@@ -49,7 +50,7 @@ export function ProposalBlock({ block, proposal, stale, busy, loading, onAccept,
           ]}
         />
       )}
-      <BlockDiff before={proposal.baseContent} after={proposal.content} mode={isFill ? "changes" : mode} />
+      <BlockDiff before={proposal.baseContent} after={proposal.content} mode={emptyBase ? "changes" : mode} />
       {stale && (
         <Text size="xs" c="orange">
           Блок поменяли после предложения — принять правку нельзя, чтобы не затереть изменения.
@@ -61,7 +62,7 @@ export function ProposalBlock({ block, proposal, stale, busy, loading, onAccept,
             Принять
           </Button>
         )}
-        <Button variant="default" px="sm" onClick={onRedo} disabled={busy}>
+        <Button variant="default" px="sm" onClick={onRedo} disabled={busy || !onRedo}>
           Переделать
         </Button>
         <ActionIcon

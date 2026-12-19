@@ -5,7 +5,10 @@ import type { ToolCall } from "../../llm/types.js";
 vi.mock("../../logger.js", () => ({ default: { warn: vi.fn(), error: vi.fn(), info: vi.fn(), debug: vi.fn() } }));
 
 const { runCoauthorTurn } = await import("./turn-loop.js");
-const { emptyCoauthorState } = await import("./state.js");
+const { emptyCoauthorState, parseCoauthorState, serializeCoauthorState } = await import("./state.js");
+const { buildFeed } = await import("./feed.js");
+const { startTurnProgress, recordTurnStep, recordTurnText, resetTurnAttempt, getTurnProgress, clearTurnProgress } =
+  await import("../turn-progress.js");
 const { renderCard } = await import("./card-context/index.js");
 type CardData = import("./prompt.js").CoauthorCardData;
 type State = import("./state.js").CoauthorState;
@@ -64,6 +67,53 @@ const params = (llm: ResponsesCompleter, opts: { state?: State; cards?: CardData
 };
 
 describe("runCoauthorTurn", () => {
+  it("при повторе, опросе и после сохранения шаги остаются на своих местах между фрагментами текста", async () => {
+    const read = call("read", "get_card", { card_id: 1 });
+    const edit = (content: string) => call("edit", "edit_block", { card_id: 1, block_id: "fears", content });
+    let round = 0;
+    const llm: ResponsesCompleter = {
+      respond: async (_options, text, reset, step) => {
+        round++;
+        if (round === 1) return { model: "m", content: "", toolCalls: [read] };
+        if (round === 2) return { model: "m", content: "", toolCalls: [edit("Storms")] };
+        if (round === 3) {
+          const change = edit("Rain");
+          text?.("Сбой");
+          step?.({ id: change.id, ...change.function });
+          reset?.();
+          text?.("Уточню.");
+          step?.({ id: change.id, ...change.function });
+          text?.("Готово.");
+          return { model: "m", content: "Уточню.Готово.", toolCalls: [change] };
+        }
+        return { model: "m", content: " Обе правки." };
+      },
+    };
+    const p = params(llm, { read: false });
+    const id = 71;
+    startTurnProgress(id, p.state);
+    try {
+      await runCoauthorTurn({
+        ...p,
+        onStep: (step) => recordTurnStep(id, step),
+        onToken: (text) => recordTurnText(id, text),
+        onReset: () => resetTurnAttempt(id),
+      });
+      const saved = buildFeed(parseCoauthorState(serializeCoauthorState(p.state)));
+      const progress = getTurnProgress(id)!;
+      expect([...progress.history, ...progress.live]).toEqual(saved);
+      expect(saved).toMatchObject([
+        { kind: "user" },
+        { kind: "steps", steps: [{ kind: "cards" }, { kind: "card" }, { kind: "edit", tool: "edit_block", proposalId: "p1" }] },
+        { kind: "assistant", text: "Уточню." },
+        { kind: "steps", steps: [{ kind: "edit", tool: "edit_block", proposalId: "p2" }] },
+        { kind: "assistant", text: "Готово. Обе правки." },
+      ]);
+    } finally {
+      clearTurnProgress(id);
+    }
+  });
+
   it.each([1, null])("применяет бюджет %s к запросу и отметке о чтении карточки", async (historyTokenBudget) => {
     const { llm, requests } = fakeLlm([{ content: "Done.", model: "m" }]);
     const p = params(llm);
@@ -153,6 +203,7 @@ describe("runCoauthorTurn", () => {
     ];
     const llm: ResponsesCompleter = {
       respond: async (_options, _onChunk, _onReset, onToolCall) => {
+        if (replies.length === 1) return replies.shift()!;
         // Две дельты после того, как id уже читаются: шаг не должен задвоиться.
         onToolCall?.({ id: "e1", name: "edit_block", arguments: args.slice(0, -5) });
         onToolCall?.({ id: "e1", name: "edit_block", arguments: args });
@@ -169,8 +220,9 @@ describe("runCoauthorTurn", () => {
       },
     });
     expect(steps).toEqual([
-      { id: "e1", status: "running", kind: "edit", cardId: 1, blockId: "fears" },
-      { id: "e1", status: "done", kind: "edit", cardId: 1, blockId: "fears" },
+      { id: "list_cards_auto_2", kind: "cards", status: "done" },
+      { id: "e1", status: "running", kind: "edit", tool: "edit_block", cardId: 1, blockId: "fears" },
+      { id: "e1", status: "done", kind: "edit", tool: "edit_block", cardId: 1, blockId: "fears", proposalId: "p1" },
     ]);
     // Клиент берёт снимок правок в момент шага done — правка уже должна быть там.
     expect(proposalsAtDone).toBe(1);
@@ -202,7 +254,7 @@ describe("runCoauthorTurn", () => {
       { content: "Ok", model: "m" },
     ]);
     await runCoauthorTurn({ ...params(llm), onStep: (step) => steps.push(step) });
-    expect(steps.map((s) => s.status)).toEqual(["running", "failed"]);
+    expect(steps.map((s) => s.status)).toEqual(["done", "running", "failed"]);
   });
 });
 
@@ -216,6 +268,26 @@ describe("runCoauthorTurn — apply_patch и лимиты", () => {
     "*** Begin Patch\n*** Update File: cards/3/main.md\n@@\n-- Eyes: green\n+- Eyes: grey\n" +
     "*** Update File: cards/4/main.md\n@@\n-- Eyes: green too\n+- Eyes: grey too\n*** End Patch";
 
+  it("передаёт инструмент каждого вызова к одному блоку и восстанавливает его из истории", async () => {
+    const write = (id: string, content: string) => call(id, "edit_block", { card_id: 1, block_id: "fears", content });
+    const patch = (id: string, before: string, after: string) =>
+      patchCall(id, `*** Begin Patch\n*** Update File: cards/1/fears.md\n@@\n-${before}\n+${after}\n*** End Patch`);
+    const calls = [write("a", "Rain"), write("b", "Storms"), patch("c", "Storms", "Wind"), patch("d", "Wind", "Snow")];
+    const { llm } = fakeLlm(calls.map((tool) => ({ model: "m", content: "", toolCalls: [tool] })));
+    const p = params(llm);
+    const live: string[] = [];
+    await runCoauthorTurn({ ...p, onStep: (s) => {
+      if (s.kind === "edit") live.push(`${s.tool}:${s.status}`);
+    } });
+    const tools = ["edit_block", "edit_block", "apply_patch", "apply_patch"];
+    expect(live).toEqual(tools.flatMap((tool) => [`${tool}:running`, `${tool}:done`]));
+    const saved = buildFeed(parseCoauthorState(serializeCoauthorState(p.state)));
+    const edits = saved.flatMap((item) => item.kind === "steps" ? item.steps.filter((s) => s.kind === "edit") : []);
+    expect(edits.map((s) => s.tool)).toEqual(tools);
+    expect(edits.map((s) => s.proposalId)).toEqual(["p1", "p2", "p3", "p4"]);
+    expect(p.state.proposals.map((v) => v.status)).toEqual(["superseded", "superseded", "superseded", "pending"]);
+  });
+
   it("патч на две карточки — две правки, шаг на каждый блок, остаток бюджета в результате", async () => {
     const { llm, requests } = fakeLlm([
       { content: "", model: "m", toolCalls: [patchCall("p1", both)] },
@@ -225,7 +297,10 @@ describe("runCoauthorTurn — apply_patch и лимиты", () => {
     const p = { ...params(llm, { cards: sisters }), onStep: (s: { id: string; status: string }) => steps.push(s) };
     expect(await runCoauthorTurn(p)).toBe("done");
     expect(p.state.proposals.map((x) => x.content)).toEqual(["- Eyes: grey", "- Eyes: grey too"]);
-    expect(steps.map((s) => `${s.id}:${s.status}`)).toEqual(["p1:3:main:running", "p1:4:main:running", "p1:3:main:done", "p1:4:main:done"]);
+    expect(steps.map((s) => `${s.id}:${s.status}`)).toEqual([
+      "list_cards_auto_2:done", "p1:3:main:running", "p1:4:main:running", "p1:3:main:done", "p1:4:main:done",
+    ]);
+    expect(steps.slice(-2)).toMatchObject([{ tool: "apply_patch", proposalId: "p1" }, { tool: "apply_patch", proposalId: "p2" }]);
     expect(toolResult(p.state, "p1")).toMatchObject({ ok: true, edits_left: 22, rounds_left: 6 });
     // Результат custom-вызова уходит модели парой custom_tool_call / custom_tool_call_output.
     expect(requests[1]!.input.filter((i) => "type" in i).map((i) => (i as { type: string }).type).slice(-2))

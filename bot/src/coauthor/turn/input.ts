@@ -79,7 +79,7 @@ function toInputItems(
         ? [{ type: "custom_tool_call_output", call_id: message.toolCallId, output: message.content }]
         : [{ type: "function_call_output", call_id: message.toolCallId, output: toolOutput(message) }];
     case "assistant": {
-      if (!("toolCalls" in message)) return [{ role: "assistant", content: message.content }];
+      if (!("toolCalls" in message)) return [{ role: "assistant", content: message.content.trim() }];
       const items: ResponsesInputItem[] = [];
       if (withReasoning && message.reasoning) items.push({ type: "reasoning", summary: [], content: [{ type: "reasoning_text", text: message.reasoning }] });
       if (message.content) items.push({ role: "assistant", content: message.content });

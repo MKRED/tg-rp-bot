@@ -3,7 +3,7 @@ import { buildFeed } from "./feed.js";
 import { emptyCoauthorState } from "./state.js";
 
 describe("buildFeed", () => {
-  it("собирает ленту: user без review, вопросы с ответами, правки хода одной плашкой", () => {
+  it("собирает ленту: user без review, вопросы с ответами, ссылки на каждую правку", () => {
     const state = emptyCoauthorState();
     state.messages = [
       { role: "user", content: "Make them closer", review: "accepted X → Y" },
@@ -17,8 +17,8 @@ describe("buildFeed", () => {
         role: "assistant",
         content: null,
         toolCalls: [
-          { id: "e1", type: "function", function: { name: "edit_block", arguments: "{}" } },
-          { id: "e2", type: "function", function: { name: "edit_block", arguments: "{}" } },
+          { id: "e1", type: "function", function: { name: "edit_block", arguments: '{"card_id":1,"block_id":"main"}' } },
+          { id: "e2", type: "function", function: { name: "edit_block", arguments: '{"card_id":1,"block_id":"main"}' } },
         ],
       },
       { role: "tool", toolCallId: "e1", content: '{"ok":true,"proposal_id":"p1"}' },
@@ -26,7 +26,7 @@ describe("buildFeed", () => {
       {
         role: "assistant",
         content: null,
-        toolCalls: [{ id: "e3", type: "function", function: { name: "edit_block", arguments: "{}" } }],
+        toolCalls: [{ id: "e3", type: "function", function: { name: "edit_block", arguments: '{"card_id":1,"block_id":"main"}' } }],
       },
       { role: "tool", toolCallId: "e3", content: '{"ok":true,"proposal_id":"p2"}' },
       { role: "assistant", content: "Done." },
@@ -34,7 +34,10 @@ describe("buildFeed", () => {
     expect(buildFeed(state)).toEqual([
       { kind: "user", text: "Make them closer" },
       { kind: "questions", questions: [{ question: "Who?" }], answers: [""] },
-      { kind: "edits", proposalIds: ["p1", "p2"] },
+      { kind: "steps", steps: [
+        { id: "e1", status: "done", kind: "edit", tool: "edit_block", cardId: 1, blockId: "main", proposalId: "p1" },
+        { id: "e3", status: "done", kind: "edit", tool: "edit_block", cardId: 1, blockId: "main", proposalId: "p2" },
+      ] },
       { kind: "assistant", text: "Done." },
     ]);
   });
@@ -51,7 +54,7 @@ describe("buildFeed", () => {
 });
 
 describe("buildFeed: шаги хода", () => {
-  it("шаги одного сообщения — один элемент перед правками, неудачные вызовы не показываются", () => {
+  it("соседние шаги остаются вместе, неудачные вызовы не показываются", () => {
     const state = emptyCoauthorState();
     const edit = (id: string, block: string) => ({
       id,
@@ -74,10 +77,9 @@ describe("buildFeed: шаги хода", () => {
         kind: "steps",
         steps: [
           { id: "s1", status: "done", kind: "search", query: "q" },
-          { id: "e1", status: "done", kind: "edit", cardId: 1, blockId: "fears" },
+          { id: "e1", status: "done", kind: "edit", tool: "edit_block", cardId: 1, blockId: "fears", proposalId: "p1" },
         ],
       },
-      { kind: "edits", proposalIds: ["p1"] },
       { kind: "assistant", text: "Done." },
       { kind: "user", text: "Thanks" },
     ]);

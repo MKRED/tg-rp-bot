@@ -16,7 +16,14 @@ import type { ToolCall } from "../../llm/types.js";
 export type StoredMessage =
   | { role: "user"; content: string; review?: string }
   | { role: "assistant"; content: string }
-  | { role: "assistant"; content: string | null; toolCalls: ToolCall[]; reasoning?: string }
+  | {
+      role: "assistant";
+      content: string | null;
+      toolCalls: ToolCall[];
+      reasoning?: string;
+      /** Позиции шагов в тексте, если текст и инструменты перемежались внутри одного ответа. */
+      stepOffsets?: { id: string; offset: number }[];
+    }
   | { role: "tool"; toolCallId: string; content: string };
 
 /**
@@ -52,9 +59,22 @@ export const emptyCoauthorState = (nextProposalId = 1): CoauthorState => ({
 export function parseCoauthorState(raw: string): CoauthorState {
   if (!raw) return emptyCoauthorState();
   const parsed = JSON.parse(raw) as Partial<CoauthorState>;
+  const proposals = parsed.proposals ?? [];
+  // В старой истории версии записаны по порядку. Решение автора завершает цепочку для этого блока.
+  if (proposals.some((p) => p.replacesProposalId === undefined)) {
+    const last = new Map<string, CoauthorProposal>();
+    for (const proposal of proposals) {
+      const key = `${proposal.cardId}:${proposal.blockId}`;
+      const previous = last.get(key);
+      if (proposal.replacesProposalId === undefined) {
+        proposal.replacesProposalId = previous?.status === "superseded" ? previous.id : null;
+      }
+      last.set(key, proposal);
+    }
+  }
   return {
     messages: parsed.messages ?? [],
-    proposals: parsed.proposals ?? [],
+    proposals,
     ...(parsed.pending && { pending: parsed.pending }),
     reviewNotes: parsed.reviewNotes ?? [],
     nextProposalId: parsed.nextProposalId ?? 1,

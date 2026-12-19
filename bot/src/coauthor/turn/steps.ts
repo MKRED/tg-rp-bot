@@ -1,6 +1,7 @@
 import type { CoauthorStep } from "@tg-rp-bot/shared";
 import { WEB_SEARCH_TOOL_NAME } from "../../web-search/web-search-tool.js";
 import { parseBlockPath, parsePatch, streamedPatchPaths } from "./apply-patch/index.js";
+import { proposalIdsInResult } from "./budget.js";
 import {
   APPLY_PATCH_TOOL_NAME,
   EDIT_BLOCK_TOOL_NAME,
@@ -55,7 +56,8 @@ export function callStep(call: { id: string; name: string; arguments: string }, 
   if (call.name === EDIT_BLOCK_TOOL_NAME) {
     const cardId = CARD_ID.exec(call.arguments)?.[1];
     const blockId = jsonString(BLOCK_ID.exec(call.arguments));
-    return cardId === undefined || blockId === undefined ? undefined : { id: call.id, status, kind: "edit", cardId: Number(cardId), blockId };
+    if (cardId === undefined || blockId === undefined) return undefined;
+    return { id: call.id, status, kind: "edit", tool: call.name, cardId: Number(cardId), blockId };
   }
   return undefined;
 }
@@ -68,6 +70,7 @@ export function callStep(call: { id: string; name: string; arguments: string }, 
 export function callSteps(call: { id: string; name: string; arguments: string }, result?: string): CoauthorStep[] {
   if (call.name !== APPLY_PATCH_TOOL_NAME) {
     const step = callStep(call, result);
+    if (step?.kind === "edit" && result) step.proposalId = proposalIdsInResult(result)[0];
     return step ? [step] : [];
   }
   const status = result === undefined ? "running" : hasError(result) ? "failed" : "done";
@@ -78,11 +81,15 @@ export function callSteps(call: { id: string; name: string; arguments: string },
     ? parsed.sections.map((s) => s.path)
     : streamedPatchPaths(result === undefined ? call.arguments : `${call.arguments}\n`);
   const steps: CoauthorStep[] = [];
+  // proposePatch возвращает предложения в порядке первых вхождений блоков.
+  const proposals = result ? proposalIdsInResult(result) : [];
   for (const path of paths) {
     const ids = parseBlockPath(path);
     if (!ids) continue;
     const id = `${call.id}:${ids.cardId}:${ids.blockId}`;
-    if (!steps.some((s) => s.id === id)) steps.push({ id, status, kind: "edit", cardId: ids.cardId, blockId: ids.blockId });
+    if (steps.some((s) => s.id === id)) continue;
+    const proposalId = proposals[steps.length];
+    steps.push({ id, status, kind: "edit", tool: call.name, cardId: ids.cardId, blockId: ids.blockId, ...(proposalId && { proposalId }) });
   }
   return steps;
 }

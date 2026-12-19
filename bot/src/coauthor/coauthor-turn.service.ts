@@ -27,7 +27,7 @@ import { orderedCards, toCardData } from "./card-data.js";
 import { clearTurnError, setTurnError, tryLockChat, unlockChat } from "./chat-lock.js";
 import { CoauthorRepository, type CoauthorChatRecord } from "./coauthor.repository.js";
 import { CoauthorService, refuse } from "./coauthor.service.js";
-import { clearTurnProgress, dropRunningTurnSteps, recordTurnStep, startTurnProgress } from "./turn-progress.js";
+import { clearTurnProgress, recordTurnStep, recordTurnText, resetTurnAttempt, startTurnProgress } from "./turn-progress.js";
 import { dropOrphanedProposals } from "./turn/proposals.js";
 import { askUserResult, resolvePendingQuestions } from "./turn/questions.js";
 import { rewriteMessage } from "./turn/rewrite.js";
@@ -72,10 +72,10 @@ export class CoauthorTurnService {
     private readonly webSearch: WebSearchService,
   ) {}
 
-  /** Новое сообщение. Если ИИ ждал ответа на вопросы — они считаются пропущенными. */
+  /** Обычное сообщение не может пропустить вопросы, даже если клиент ещё не видел их. */
   send(userId: string, chatId: number, text: string): Promise<Observable<MessageEvent>> {
     return this.turn(userId, chatId, (state) => {
-      if (state.pending) resolvePendingQuestions(state, askUserResult(state.pending, { skipped: true })!);
+      if (state.pending) throw refuse(409, "questions_pending");
       const review = state.reviewNotes.join("; ");
       state.messages.push({ role: "user", content: text, ...(review && { review }) });
       state.reviewNotes = [];
@@ -180,9 +180,12 @@ export class CoauthorTurnService {
           };
           emit(SSE_EVENTS.step, payload);
         },
-        onToken: (text) => emit(SSE_EVENTS.token, { text }),
+        onToken: (text) => {
+          recordTurnText(chatId, text);
+          emit(SSE_EVENTS.token, { text });
+        },
         onReset: () => {
-          dropRunningTurnSteps(chatId);
+          resetTurnAttempt(chatId);
           emit(SSE_EVENTS.reset, {});
         },
       });

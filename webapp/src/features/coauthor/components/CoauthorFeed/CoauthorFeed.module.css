@@ -79,31 +79,6 @@
   background: var(--mantine-color-body);
 }
 
-.edits {
-  max-width: 85%;
-  padding: var(--mantine-spacing-sm) var(--mantine-spacing-md);
-  border-radius: var(--mantine-radius-lg);
-  background: var(--mantine-color-body);
-
-  &[data-pending] {
-    box-shadow: inset 0 0 0 1px var(--mantine-primary-color-filled);
-  }
-
-  @media (min-width: 48em) {
-    max-width: 75%;
-  }
-}
-
-.editsIcon {
-  flex-shrink: 0;
-  color: var(--mantine-primary-color-filled);
-}
-
-.editsText {
-  flex: 1;
-  min-width: 0;
-}
-
 .answered {
   max-width: 85%;
   padding: var(--mantine-spacing-sm) var(--mantine-spacing-md);
@@ -161,7 +136,7 @@
   flex-direction: column;
   gap: 6px;
   margin: 0;
-  padding: 2px var(--mantine-spacing-xs);
+  padding: 0;
   list-style: none;
 }
 
@@ -169,36 +144,48 @@
   display: flex;
   align-items: flex-start;
   gap: var(--mantine-spacing-xs);
+  max-width: 100%;
+  padding: rem(2px) var(--mantine-spacing-sm);
+  color: var(--mantine-color-dimmed);
+}
+
+/* Высоту правки резервируем с первого кадра, пока вместо кнопки виден индикатор. */
+.steps [data-edit] .step {
+  padding-block: rem(8px);
+}
+
+.steps [aria-busy] .step {
+  color: var(--mantine-color-text);
 }
 
 .stepIcon {
   flex-shrink: 0;
   display: inline-flex;
   align-items: center;
-  height: 1.3rem;
-  color: var(--mantine-color-dimmed);
+  height: rem(20px);
 }
 
 .stepLabel {
   min-width: 0;
+  line-height: rem(20px);
   word-break: break-word;
 }
 
-/* Высота под палец: строка узкая, а нажимают её на телефоне. */
-.stepsToggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-height: 36px;
-  padding-inline: var(--mantine-spacing-xs);
-  border-radius: var(--mantine-radius-sm);
+/* У записи и редактирования индикатор занимает место будущей стрелки. */
+.stepEnd {
+  flex-shrink: 0;
+  align-self: center;
 }
 
-.stepsChevron {
-  color: var(--mantine-color-dimmed);
-  transition: transform 150ms ease;
+button.step {
+  border-radius: var(--mantine-radius-md);
+  color: var(--mantine-primary-color-light-color);
+  background: var(--mantine-primary-color-light);
+  text-align: left;
 
-  &[data-open] {
-    transform: rotate(180deg);
+  @media (hover: hover) {
+    &:hover {
+      background: var(--mantine-primary-color-light-hover);
+    }
   }
 }

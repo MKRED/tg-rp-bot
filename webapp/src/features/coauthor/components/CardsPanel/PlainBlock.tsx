@@ -8,6 +8,7 @@ export function PlainBlock({ block, onOpen }: { block: CoauthorBlock; onOpen: ()
   const empty = !block.content.trim();
   return (
     <UnstyledButton
+      data-block-id={block.id}
       className={`${styles.block} ${styles.editable}`}
       onClick={onOpen}
       aria-haspopup="dialog"

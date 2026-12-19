@@ -75,17 +75,27 @@ export async function runCoauthorTurn(params: CoauthorTurnParams): Promise<Coaut
   // Шаг показывается один раз, как только его можно назвать; дальше аргументы только дописываются. У
   // apply_patch шагов несколько (по блоку), они появляются по мере того, как пишется патч.
   const announced = new Map<string, CoauthorStep>();
+  const positions = new Map<string, number>();
+  let streamed = "";
+  const startAttempt = () => {
+    announced.clear();
+    positions.clear();
+    streamed = "";
+  };
   const announce = (call: { id: string; name: string; arguments: string }) => {
     for (const step of callSteps(call)) {
       if (announced.has(step.id)) continue;
       announced.set(step.id, step);
+      positions.set(step.id, streamed.length);
       params.onStep?.(step);
     }
   };
 
-  openTurnWithCardList(state, cards, historyTokenBudget);
+  const listId = openTurnWithCardList(state, cards, historyTokenBudget);
+  if (listId) params.onStep?.({ id: listId, kind: "cards", status: "done" });
 
   for (let round = 1; ; round++) {
+    startAttempt();
     // Какие карточки модель видит прочитанными — по той же обрезанной истории, что уйдёт в запрос, и до
     // вызовов этого раунда: прочитанное сейчас она увидит только в следующем.
     const loaded = loadedCardIds(visibleHistory(state.messages, cards, state.proposals, historyTokenBudget).cardResults);
@@ -116,13 +126,21 @@ export async function runCoauthorTurn(params: CoauthorTurnParams): Promise<Coaut
         }),
         ...(tools.length > 0 && { tools, toolChoice: "auto" as const }),
       },
-      (text) => params.onToken?.(text),
+      (text) => {
+        streamed += text;
+        params.onToken?.(text);
+      },
       () => {
-        announced.clear();
+        startAttempt();
         params.onReset?.();
       },
       announce,
     );
+
+    // Провайдер может отдать текст только в финальном событии.
+    if (result.content.length > streamed.length && result.content.startsWith(streamed)) {
+      params.onToken?.(result.content.slice(streamed.length));
+    }
 
     logger.debug(
       { userId, round, offered: tools.map(responsesToolName), called: result.toolCalls?.map((c) => c.function.name) ?? [] },
@@ -130,7 +148,8 @@ export async function runCoauthorTurn(params: CoauthorTurnParams): Promise<Coaut
     );
 
     if (!result.toolCalls?.length || tools.length === 0) {
-      state.messages.push({ role: "assistant", content: result.content.trim() });
+      // Начальный пробел может разделять два соседних фрагмента текста в ленте.
+      state.messages.push({ role: "assistant", content: result.content });
       logger.info({ userId, rounds: round, durationMs: Date.now() - t0 }, "Coauthor turn: завершён");
       return "done";
     }
@@ -138,10 +157,12 @@ export async function runCoauthorTurn(params: CoauthorTurnParams): Promise<Coaut
     // Бюджеты — по истории до вызовов этого раунда (они сейчас лягут в историю).
     let editsUsed = editsInTurn(state.messages);
     const questionsUsed = callsInTurn(state.messages, ASK_USER_TOOL_NAME);
+    const stepOffsets = Array.from(positions, ([id, offset]) => ({ id, offset }));
     state.messages.push({
       role: "assistant",
       content: result.content || null,
       toolCalls: result.toolCalls,
+      ...(stepOffsets.some((s) => s.offset < result.content.length) && { stepOffsets }),
       ...(result.reasoningContent && { reasoning: result.reasoningContent }),
     });
 

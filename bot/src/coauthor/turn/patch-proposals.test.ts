@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { proposePatch } from "./patch-proposals.js";
 import type { CoauthorCardData } from "./prompt.js";
-import { emptyCoauthorState } from "./state.js";
+import { proposeEdit } from "./proposals.js";
+import { emptyCoauthorState, parseCoauthorState, serializeCoauthorState } from "./state.js";
 
 const cards: CoauthorCardData[] = [
   { id: 3, name: "Лира", brief: "", images: [], blocks: [{ id: "main", title: "Main", format: "", content: "- Глаза: зелёные\n- Волосы: рыжие" }] },
@@ -13,6 +14,18 @@ const both =
   "*** Update File: cards/4/main.md\n@@\n-- Глаза: зелёные, как у сестры\n+- Глаза: серые, как у сестры\n*** End Patch";
 
 describe("proposePatch", () => {
+  it("правит результат заполнения, сохраняя пустую базу и связь с первой версией", () => {
+    const state = emptyCoauthorState();
+    const empty = [{ ...cards[0]!, blocks: [{ ...cards[0]!.blocks[0]!, content: "" }] }];
+    proposeEdit(state, empty, { cardId: 3, blockId: "main", content: "Смелый." });
+    proposePatch(state, empty, "*** Begin Patch\n*** Update File: cards/3/main.md\n@@\n-Смелый.\n+Смелый, но осторожный.\n*** End Patch", 10);
+    const saved = parseCoauthorState(serializeCoauthorState(state));
+    expect(saved.proposals).toMatchObject([
+      { id: "p1", status: "superseded", replacesProposalId: null },
+      { id: "p2", status: "pending", replacesProposalId: "p1", baseContent: "", content: "Смелый, но осторожный." },
+    ]);
+  });
+
   it("один патч — правка в каждой карточке, ответ модели со списком путей", () => {
     const state = emptyCoauthorState();
     const outcome = proposePatch(state, cards, both, 10);

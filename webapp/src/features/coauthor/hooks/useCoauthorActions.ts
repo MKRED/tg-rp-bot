@@ -1,11 +1,10 @@
-import { SSE_EVENTS, type SseTokenData } from "@tg-rp-bot/shared";
+import { appendLiveText, resetLiveAttempt, SSE_EVENTS, upsertLiveStep, type CoauthorLiveItem, type SseTokenData } from "@tg-rp-bot/shared";
 import { useState, type Dispatch, type SetStateAction } from "react";
 import { ApiError } from "../../../shared/api/client";
 import { useToast } from "../../../shared/toast";
 import { getCoauthorChat, reviewCoauthorProposals } from "../api/coauthor-api";
 import { streamCoauthorTurn } from "../api/coauthor-stream";
 import { coauthorErrorCodeMessage, coauthorErrorMessage } from "../lib/errors";
-import { appendLiveText, resetLiveAttempt, upsertLiveStep, type LiveItem } from "../lib/liveTurn";
 import type { CoauthorAnswerInput, CoauthorChat, CoauthorRewriteInput, CoauthorStepEvent, CoauthorStreamError } from "../types/coauthor";
 
 /**
@@ -16,19 +15,30 @@ import type { CoauthorAnswerInput, CoauthorChat, CoauthorRewriteInput, CoauthorS
 export function useCoauthorActions(chatId: number, setChat: Dispatch<SetStateAction<CoauthorChat | undefined>>) {
   const { showToast } = useToast();
   const [sendingText, setSendingText] = useState<string | null>(null);
-  const [live, setLive] = useState<LiveItem[]>([]);
+  const [live, setLive] = useState<CoauthorLiveItem[]>([]);
+  const [liveProposals, setLiveProposals] = useState<CoauthorChat["proposals"]>();
   const [answering, setAnswering] = useState(false);
   const [reviewing, setReviewing] = useState(false);
+
+  const reloadChat = () =>
+    getCoauthorChat(chatId)
+      .then((res) => setChat(res.chat))
+      .catch((err) => console.error("Failed to reload coauthor chat", err));
 
   /**
    * Ход ИИ потоком. Три исхода: done — готовый чат; ход не начался или упал — true не возвращаем, экран
    * вернёт текст в поле; поток оборвался (сеть, свёрнутый WebView) — ход на сервере идёт дальше, поэтому
    * текст не возвращаем (повторная отправка задвоила бы сообщение), а подхватываем чат: running запустит опрос.
    */
-  const runTurn = async (path: string, body: unknown, streamProposals = true): Promise<boolean> => {
+  const runTurn = async (path: string, body: unknown): Promise<boolean> => {
     let finished = false;
     let failure: string | undefined;
-    setLive([]);
+    const clearLive = () => {
+      setLive([]);
+      setLiveProposals(undefined);
+      setSendingText(null);
+      setAnswering(false);
+    };
     try {
       await streamCoauthorTurn(path, body, (event, data) => {
         switch (event) {
@@ -41,12 +51,14 @@ export function useCoauthorActions(chatId: number, setChat: Dispatch<SetStateAct
           case SSE_EVENTS.step: {
             const { step, proposals } = data as unknown as CoauthorStepEvent;
             setLive((items) => upsertLiveStep(items, step));
-            // Правка видна в карточках сразу; кнопки решений заблокированы до конца хода (busy).
-            if (streamProposals && proposals) setChat((prev) => prev && { ...prev, proposals });
+            // В том числе при переписывании сообщения показываем замены сразу, не меняя сохранённый чат.
+            if (proposals) setLiveProposals(proposals);
             break;
           }
           case SSE_EVENTS.done:
+            // Убираем временные элементы вместе с установкой сохранённой ленты, до закрытия потока.
             finished = true;
+            clearLive();
             setChat((data as unknown as { chat: CoauthorChat }).chat);
             break;
           case SSE_EVENTS.error:
@@ -57,18 +69,18 @@ export function useCoauthorActions(chatId: number, setChat: Dispatch<SetStateAct
     } catch (err) {
       if (err instanceof ApiError) {
         console.error("Coauthor turn refused", err);
+        // В другой вкладке могли появиться вопросы или уже ответить на них.
+        if (err.message === "questions_pending" || err.message === "no_pending_question") await reloadChat();
+        clearLive();
         showToast({ type: "error", message: coauthorErrorMessage(err) });
         return false;
       }
       console.error("Coauthor stream broke", err);
-    } finally {
-      setLive([]);
     }
     if (finished) return true;
     // В обоих оставшихся случаях показанное устарело: упавший ход не сохранился, а оборванный ещё идёт.
-    await getCoauthorChat(chatId)
-      .then((res) => setChat(res.chat))
-      .catch((err) => console.error("Failed to reload coauthor chat", err));
+    await reloadChat();
+    clearLive();
     if (failure === undefined) return true;
     showToast({ type: "error", message: coauthorErrorCodeMessage(failure) });
     return false;
@@ -76,30 +88,17 @@ export function useCoauthorActions(chatId: number, setChat: Dispatch<SetStateAct
 
   const send = async (text: string): Promise<boolean> => {
     setSendingText(text);
-    try {
-      return await runTurn(`/coauthor/${chatId}/messages`, { text });
-    } finally {
-      setSendingText(null);
-    }
+    return runTurn(`/coauthor/${chatId}/messages`, { text });
   };
 
   const rewrite = async (input: CoauthorRewriteInput): Promise<boolean> => {
     setSendingText(input.text);
-    try {
-      // Пока замена не сохранена, не подмешиваем её предложения в исходную историю.
-      return await runTurn(`/coauthor/${chatId}/rewrite`, input, false);
-    } finally {
-      setSendingText(null);
-    }
+    return runTurn(`/coauthor/${chatId}/rewrite`, input);
   };
 
   const answer = async (input: CoauthorAnswerInput) => {
     setAnswering(true);
-    try {
-      await runTurn(`/coauthor/${chatId}/answer`, input);
-    } finally {
-      setAnswering(false);
-    }
+    await runTurn(`/coauthor/${chatId}/answer`, input);
   };
 
   const review = async (proposalIds: string[], accept: boolean) => {
@@ -120,5 +119,5 @@ export function useCoauthorActions(chatId: number, setChat: Dispatch<SetStateAct
     }
   };
 
-  return { send, rewrite, sendingText, live, answer, answering, review, reviewing };
+  return { send, rewrite, sendingText, live, liveProposals, answer, answering, review, reviewing };
 }

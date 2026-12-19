@@ -143,6 +143,8 @@ export interface CoauthorProposal {
   blockId: string;
   content: string;
   baseContent: string;
+  /** Какую ожидающую версию заменила эта правка. null — первая версия, поле отсутствует в старых чатах. */
+  replacesProposalId?: string | null;
   status: "pending" | "accepted" | "rejected" | "superseded";
 }
 
@@ -153,13 +155,8 @@ export type CoauthorStep = { id: string; status: "running" | "done" | "failed" }
   /** Модель прочитала карточку (get_card). */
   | { kind: "card"; cardId: number }
   | { kind: "search"; query: string }
-  | { kind: "edit"; cardId: number; blockId: string }
+  | { kind: "edit"; tool: "edit_block" | "apply_patch"; cardId: number; blockId: string; proposalId?: string }
 );
-
-/** Новый шаг — в конец, уже известный (тот же id) — на своём месте с новым статусом. */
-export function upsertCoauthorStep(steps: CoauthorStep[], step: CoauthorStep): CoauthorStep[] {
-  return steps.some((s) => s.id === step.id) ? steps.map((s) => (s.id === step.id ? step : s)) : [...steps, step];
-}
 
 /** Событие step в потоке хода. proposals — все правки чата: новая могла заменить прошлую правку того же блока. */
 export interface CoauthorStepEvent {
@@ -172,16 +169,16 @@ export interface CoauthorStreamError {
   code: string;
 }
 
-/** Элемент ленты чата. Лента собирается сервером из истории диалога с моделью. */
+/** Поток и сохранённая лента показывают одни и те же элементы в порядке появления. */
+export type CoauthorLiveItem =
+  | { kind: "assistant"; text: string }
+  | { kind: "steps"; steps: CoauthorStep[] };
+
 export type CoauthorFeedItem =
   | { kind: "user"; text: string }
-  | { kind: "assistant"; text: string }
+  | CoauthorLiveItem
   /** Вопросы ИИ (ask_user). answers: null — ещё ждут ответа; skipped — пользователь пропустил. */
-  | { kind: "questions"; questions: AskUserQuestion[]; answers: string[] | null; skipped?: boolean }
-  /** Правки, предложенные за ход модели, — статусы смотреть в proposals. */
-  | { kind: "edits"; proposalIds: string[] }
-  /** Что ИИ делал за этот ход, без неудачных вызовов. */
-  | { kind: "steps"; steps: CoauthorStep[] };
+  | { kind: "questions"; questions: AskUserQuestion[]; answers: string[] | null; skipped?: boolean };
 
 /** Полный чат соавтора (GET /coauthor/:id и ответы всех действий). */
 export interface CoauthorChat {
@@ -207,8 +204,6 @@ export interface CoauthorChat {
   proposals: CoauthorProposal[];
   /** Идёт ход ИИ — после обновления страницы клиент опрашивает чат, пока флаг не снимется. */
   running: boolean;
-  /** Шаги идущего хода — только пока running: страница, обновлённая посреди хода, показывает их без потока. */
-  liveSteps?: CoauthorStep[];
   /** Код ошибки последнего хода, если он упал (помнится недолго). */
   lastError?: string;
 }
@@ -267,6 +262,7 @@ export type CoauthorError =
   | "busy"
   | "preset_required"
   | "no_cards"
+  | "questions_pending"
   | "no_pending_question"
   | "history_changed"
   | "answers_mismatch"

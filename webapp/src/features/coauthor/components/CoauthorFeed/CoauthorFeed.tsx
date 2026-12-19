@@ -1,18 +1,17 @@
 import { ActionIcon, Loader, Text } from "@mantine/core";
 import { motion } from "framer-motion";
 import { Pencil } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { EditMessageModal } from "./EditMessageModal";
 import { PendingQuestions } from "./PendingQuestions";
 import { MOTION_TRANSITION } from "../../../../shared/theme/motion";
-import { liveShowsActivity, type LiveItem } from "../../lib/liveTurn";
-import type { CoauthorAnswerInput, CoauthorChat, CoauthorRewriteInput } from "../../types/coauthor";
+import type { CoauthorLiveItem } from "@tg-rp-bot/shared";
+import { liveShowsActivity } from "../../lib/liveTurn";
+import type { CoauthorAnswerInput, CoauthorChat, CoauthorFeedItem, CoauthorRewriteInput } from "../../types/coauthor";
 import { AnsweredQuestions } from "./AnsweredQuestions";
-import { EditsChip } from "./EditsChip";
 import { EmptyChat } from "./EmptyChat";
 import { FeedText } from "./FeedText";
 import { StepsList } from "./StepsList";
-import { TurnSteps } from "./TurnSteps";
 import styles from "./CoauthorFeed.module.css";
 
 interface CoauthorFeedProps {
@@ -20,13 +19,13 @@ interface CoauthorFeedProps {
   /** Отправленное сообщение, на которое ещё нет ответа. */
   sendingText: string | null;
   /** Шаги и текст своего идущего хода, по мере прихода из потока. */
-  live: LiveItem[];
+  live: CoauthorLiveItem[];
   /** ИИ сейчас работает (своя отправка, ответ на вопросы или ход, начатый до обновления страницы). */
   thinking: boolean;
   editingDisabled: boolean;
   onRewrite: (input: CoauthorRewriteInput) => Promise<boolean>;
   onAnswer: (input: CoauthorAnswerInput) => Promise<void>;
-  onOpenCard: (cardId: number) => void;
+  onOpenCard: (cardId: number, blockId: string) => void;
   onSuggest: (text: string) => void;
 }
 
@@ -41,24 +40,23 @@ export function CoauthorFeed({
     const turnIndex = chat.feed.slice(0, edit.index).filter((item) => item.kind === "user").length;
     if (await onRewrite({ text, turnIndex, historyRevision: edit.historyRevision })) setEdit(undefined);
   };
-  const endRef = useRef<HTMLDivElement>(null);
-  const firstScroll = useRef(true);
-  // Каждое слагаемое — отдельно: ответ ИИ приходит в том же коммите, где пропадают отправленное
-  // сообщение и индикатор, и их сумма может не измениться.
-  useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: firstScroll.current ? "auto" : "smooth" });
-    firstScroll.current = false;
-  }, [chat.feed.length, sendingText, thinking]);
+  // Одинаковое дерево во время стрима и после done. Уже показанные строки сохраняют свои узлы и высоту.
+  const feed: CoauthorFeedItem[] = rewriting ? chat.feed.slice(0, edit.index) : [...chat.feed];
+  if (sendingText !== null) feed.push({ kind: "user", text: sendingText });
+  feed.push(...live);
+  const last = feed.at(-1);
+  const activity = chat.running && (last?.kind === "assistant" || last?.kind === "steps") ? last : live.at(-1);
+  const showThinking = thinking && !liveShowsActivity(activity);
 
-  // Страница обновлена посреди хода: потока нет, шаги приходят опросом.
-  const items: LiveItem[] = live.length > 0 ? live : chat.liveSteps?.length ? [{ type: "steps", steps: chat.liveSteps }] : [];
-  // Текст приходит часто: плавная прокрутка на каждый кусок дёргалась бы.
-  const liveSize = items.reduce((sum, item) => sum + (item.type === "text" ? item.text.length : item.steps.length), 0);
-  useEffect(() => {
-    if (liveSize > 0) endRef.current?.scrollIntoView({ behavior: "auto" });
-  }, [liveSize]);
+  const feedRef = useRef<HTMLDivElement>(null);
+  const follow = useRef(true);
+  const tailSize = last?.kind === "assistant" ? last.text.length : last?.kind === "steps" ? last.steps.length : 0;
+  useLayoutEffect(() => {
+    const el = feedRef.current;
+    if (el && (follow.current || (sendingText !== null && live.length === 0))) el.scrollTop = el.scrollHeight;
+  }, [feed.length, tailSize, showThinking]);
 
-  if (chat.feed.length === 0 && !sendingText && !thinking) {
+  if (feed.length === 0 && !thinking) {
     return (
       <div className={styles.feed}>
         <EmptyChat chat={chat} onSuggest={onSuggest} />
@@ -67,7 +65,14 @@ export function CoauthorFeed({
   }
 
   return (
-    <div className={styles.feed}>
+    <div
+      className={styles.feed}
+      ref={feedRef}
+      onScroll={(e) => {
+        const el = e.currentTarget;
+        follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+      }}
+    >
       {edit && (
         <EditMessageModal
           initialText={edit.text}
@@ -78,7 +83,7 @@ export function CoauthorFeed({
         />
       )}
       <div className={styles.inner}>
-        {chat.feed.map((item, i) => {
+        {feed.map((item, i) => {
           let node;
           switch (item.kind) {
             case "user":
@@ -102,15 +107,12 @@ export function CoauthorFeed({
             case "assistant":
               node = (
                 <div className={styles.assistant}>
-                  <FeedText text={item.text} />
+                  <FeedText text={item.text.trim()} />
                 </div>
               );
               break;
             case "steps":
-              node = <TurnSteps steps={item.steps} cards={chat.cards} />;
-              break;
-            case "edits":
-              node = <EditsChip chat={chat} proposalIds={item.proposalIds} onOpen={onOpenCard} />;
+              node = <StepsList steps={item.steps} chat={chat} onOpen={onOpenCard} />;
               break;
             case "questions":
               node =
@@ -124,30 +126,15 @@ export function CoauthorFeed({
           return (
             <motion.div
               key={i}
-              hidden={rewriting && i >= edit.index}
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
               transition={MOTION_TRANSITION}
             >
               {node}
             </motion.div>
           );
         })}
-        {sendingText && (
-          <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={MOTION_TRANSITION}>
-            <div className={styles.user}>{sendingText}</div>
-          </motion.div>
-        )}
-        {items.map((item, i) =>
-          item.type === "text" ? (
-            <div key={i} className={styles.assistant}>
-              <FeedText text={item.text} />
-            </div>
-          ) : (
-            <StepsList key={i} steps={item.steps} cards={chat.cards} />
-          ),
-        )}
-        {thinking && !liveShowsActivity(items) && (
+        {showThinking && (
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={MOTION_TRANSITION}>
             <div className={styles.thinking} role="status">
               <Loader type="dots" size="sm" />
@@ -158,7 +145,6 @@ export function CoauthorFeed({
           </motion.div>
         )}
       </div>
-      <div ref={endRef} />
     </div>
   );
 }

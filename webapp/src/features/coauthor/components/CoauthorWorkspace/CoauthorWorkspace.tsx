@@ -27,9 +27,11 @@ interface CoauthorWorkspaceProps {
 export function CoauthorWorkspace({ chat, setChat, onSettings }: CoauthorWorkspaceProps) {
   const { showToast } = useToast();
   const inputRef = useRef<CoauthorInputHandle>(null);
+  const cardsRef = useRef<HTMLElement>(null);
   const [tab, setTab] = useState<CoauthorTab>("chat");
   const [selectedCardId, setSelectedCardId] = useState(chat.cards[0]?.id ?? 0);
-  const { send, rewrite, sendingText, live, answer, answering, review, reviewing } = useCoauthorActions(chat.id, setChat);
+  const { send, rewrite, sendingText, live, liveProposals, answer, answering, review, reviewing } = useCoauthorActions(chat.id, setChat);
+  const visibleChat = liveProposals ? { ...chat, proposals: liveProposals } : chat;
 
   // Ход, который мы застали идущим (страницу обновили посреди него), упал — узнаём из lastError после
   // опроса. Только на переходе running → нет: ошибку своей отправки уже показал тост, а старая ошибка
@@ -44,6 +46,8 @@ export function CoauthorWorkspace({ chat, setChat, onSettings }: CoauthorWorkspa
 
   const thinking = sendingText !== null || answering || chat.running;
   const busy = thinking || reviewing;
+  // Обычное сообщение пропустило бы весь блок, включая уже заполненные ответы.
+  const questionsPending = !answering && chat.feed.some((item) => item.kind === "questions" && item.answers === null);
 
   // Снимок при открытии остаётся привязан к исходной карточке даже при обновлении чата.
   const [editor, setEditor] = useState<{ cardId: number; block: CoauthorBlock }>();
@@ -69,9 +73,15 @@ export function CoauthorWorkspace({ chat, setChat, onSettings }: CoauthorWorkspa
     }
   };
 
-  const openCard = (cardId: number) => {
+  const openCard = (cardId: number, blockId: string) => {
     setSelectedCardId(cardId);
     setTab("cards");
+    // Дожидаемся переключения карточки и появления панели на телефоне.
+    requestAnimationFrame(() => {
+      const block = cardsRef.current?.querySelector<HTMLElement>(`[data-block-id="${CSS.escape(blockId)}"]`);
+      block?.focus({ preventScroll: true });
+      block?.scrollIntoView({ block: "start", behavior: "smooth" });
+    });
   };
 
   const redo = (proposal: CoauthorProposal) => {
@@ -88,7 +98,7 @@ export function CoauthorWorkspace({ chat, setChat, onSettings }: CoauthorWorkspa
         cardCount={chat.cards.length}
         historyUsage={chat.historyUsage}
         hasPreset={chat.presetId != null}
-        pendingCount={pendingProposals(chat).length}
+        pendingCount={pendingProposals(visibleChat).length}
         tab={tab}
         onTab={setTab}
         onSettings={onSettings}
@@ -96,7 +106,7 @@ export function CoauthorWorkspace({ chat, setChat, onSettings }: CoauthorWorkspa
       <div className={styles.body} data-tab={tab}>
         <section className={styles.chatPane} aria-label="Чат">
           <CoauthorFeed
-            chat={chat}
+            chat={visibleChat}
             sendingText={sendingText}
             live={live}
             thinking={thinking}
@@ -106,17 +116,18 @@ export function CoauthorWorkspace({ chat, setChat, onSettings }: CoauthorWorkspa
             onOpenCard={openCard}
             onSuggest={(text) => inputRef.current?.setDraft(`${text}. `)}
           />
-          <CoauthorInput ref={inputRef} onSend={send} busy={thinking} />
+          <CoauthorInput ref={inputRef} onSend={send} busy={thinking} questionsPending={questionsPending} />
         </section>
-        <section className={styles.cardsPane} aria-label="Карточки">
+        <section ref={cardsRef} className={styles.cardsPane} aria-label="Карточки">
           <CardsPanel
-            chat={chat}
+            chat={visibleChat}
+            live={live}
             selectedCardId={selectedCardId}
             onSelect={setSelectedCardId}
             busy={busy}
             onReview={(ids, accept) => void review(ids, accept)}
             onOpenBlock={(cardId, block) => setEditor({ cardId, block })}
-            onRedo={redo}
+            onRedo={questionsPending ? undefined : redo}
           />
         </section>
       </div>

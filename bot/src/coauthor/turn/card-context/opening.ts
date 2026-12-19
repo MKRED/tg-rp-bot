@@ -5,11 +5,6 @@ import { renderCardList } from "./render.js";
 import { loadedCardIds } from "./replay.js";
 import { visibleHistory } from "./visible.js";
 
-/** Префикс id синтетического list_cards: его вызов — не действие модели, и в ленте шагом не показывается. */
-export const AUTO_LIST_CALL_PREFIX = "list_cards_auto_";
-
-export const isAutoListCall = (callId: string): boolean => callId.startsWith(AUTO_LIST_CALL_PREFIX);
-
 /**
  * Начало хода: сразу после сообщения пользователя в историю пишется вызов list_cards с результатом, будто
  * модель сделала его сама, — так она без лишнего раунда знает, какие карточки открыты, какие уже прочитаны,
@@ -18,10 +13,10 @@ export const isAutoListCall = (callId: string): boolean => callId.startsWith(AUT
  * По той же причине «прочитано» считается один раз — на начало хода — и дальше не меняется.
  * Продолжение хода после ответа на вопросы — не начало: последнее сообщение там не user.
  */
-export function openTurnWithCardList(state: CoauthorState, cards: CoauthorCardData[], historyTokenBudget: number | null): void {
+export function openTurnWithCardList(state: CoauthorState, cards: CoauthorCardData[], historyTokenBudget: number | null): string | undefined {
   if (state.messages.at(-1)?.role !== "user") return;
   const loaded = loadedCardIds(visibleHistory(state.messages, cards, state.proposals, historyTokenBudget).cardResults);
-  const id = `${AUTO_LIST_CALL_PREFIX}${state.messages.filter((m) => m.role === "user").length}`;
+  const id = `list_cards_auto_${state.messages.filter((m) => m.role === "user").length}`;
   state.messages.push(
     {
       role: "assistant",
@@ -32,4 +27,5 @@ export function openTurnWithCardList(state: CoauthorState, cards: CoauthorCardDa
     },
     { role: "tool", toolCallId: id, content: renderCardList(cards, loaded) },
   );
+  return id;
 }
