@@ -2,6 +2,17 @@ import { describe, expect, it } from "vitest";
 import { emptyCoauthorState, parseCoauthorState, serializeCoauthorState } from "./state.js";
 
 describe("parseCoauthorState", () => {
+  it("даёт старой паузе один ID при повторном чтении и сохраняет его вместе с результатами инструментов", () => {
+    const pending = { toolCallId: "q", questions: [{ question: "Кто герой?" }], results: { edit: '{"ok":true}' } };
+    const raw = JSON.stringify({ ...emptyCoauthorState(), pending });
+    const state = parseCoauthorState(raw);
+    const id = state.pending!.questionSetId;
+    expect(id).toMatch(/^[a-f0-9]{64}$/);
+    expect(parseCoauthorState(raw).pending).toEqual({ ...pending, questionSetId: id });
+    state.reviewNotes.push("accepted Leyli → Speech");
+    expect(parseCoauthorState(serializeCoauthorState(state)).pending).toEqual({ ...pending, questionSetId: id });
+  });
+
   it("восстанавливает версии старых чатов отдельно по каждому блоку до решения автора", () => {
     const base = { cardId: 1, blockId: "main", baseContent: "", content: "A", status: "superseded" };
     const proposals = [

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { AskUserQuestion, CoauthorProposal } from "@tg-rp-bot/shared";
 import type { ToolCall } from "../../llm/types.js";
 
@@ -32,6 +33,8 @@ export type StoredMessage =
  * показала бы модели вызовы без результатов.
  */
 export interface PendingQuestions {
+  /** ID паузы выдаёт сервер, поскольку модель может повторить toolCallId. */
+  questionSetId: string;
   toolCallId: string;
   questions: AskUserQuestion[];
   results: Record<string, string>;
@@ -59,6 +62,11 @@ export const emptyCoauthorState = (nextProposalId = 1): CoauthorState => ({
 export function parseCoauthorState(raw: string): CoauthorState {
   if (!raw) return emptyCoauthorState();
   const parsed = JSON.parse(raw) as Partial<CoauthorState>;
+  // Для старых пауз GET и POST должны получить один ID до первой записи обновлённого состояния.
+  if (parsed.pending && !parsed.pending.questionSetId) {
+    const { toolCallId, questions } = parsed.pending;
+    parsed.pending.questionSetId = createHash("sha256").update(JSON.stringify([parsed.messages, toolCallId, questions])).digest("hex");
+  }
   const proposals = parsed.proposals ?? [];
   // В старой истории версии записаны по порядку. Решение автора завершает цепочку для этого блока.
   if (proposals.some((p) => p.replacesProposalId === undefined)) {

@@ -42,14 +42,15 @@ describe("buildFeed", () => {
     ]);
   });
 
-  it("ожидающие вопросы — answers: null", () => {
+  it("отдаёт ID набора только для ожидающих вопросов", () => {
     const state = emptyCoauthorState();
     state.messages = [
       { role: "user", content: "go" },
       { role: "assistant", content: null, toolCalls: [{ id: "a1", type: "function", function: { name: "ask_user", arguments: "{}" } }] },
     ];
-    state.pending = { toolCallId: "a1", questions: [{ question: "Tone?" }], results: {} };
-    expect(buildFeed(state).at(-1)).toEqual({ kind: "questions", questions: [{ question: "Tone?" }], answers: null });
+    const questions = [{ question: "Tone?" }];
+    state.pending = { questionSetId: "set1", toolCallId: "a1", questions, results: {} };
+    expect(buildFeed(state).at(-1)).toEqual({ kind: "questions", questionSetId: "set1", questions, answers: null });
   });
 });
 

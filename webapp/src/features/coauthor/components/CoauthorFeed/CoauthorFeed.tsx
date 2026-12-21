@@ -117,7 +117,12 @@ export function CoauthorFeed({
             case "questions":
               node =
                 item.answers === null ? (
-                  <PendingQuestions key={JSON.stringify(item.questions)} questions={item.questions} onAnswer={onAnswer} />
+                  <PendingQuestions
+                    key={item.questionSetId}
+                    questionSetId={item.questionSetId}
+                    questions={item.questions}
+                    onAnswer={onAnswer}
+                  />
                 ) : (
                   <AnsweredQuestions questions={item.questions} answers={item.answers} skipped={item.skipped} />
                 );

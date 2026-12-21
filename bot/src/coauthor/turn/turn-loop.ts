@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { CoauthorStep, CoauthorTurnLimits, WebSearchRecord } from "@tg-rp-bot/shared";
 import { parseAskUserArguments } from "../../cards/generation/ask-user-tool.js";
 import { runWebSearchCall } from "../../cards/generation/tool-loop.js";
@@ -229,7 +230,7 @@ export async function runCoauthorTurn(params: CoauthorTurnParams): Promise<Coaut
     for (const id of Object.keys(results)) results[id] = withBudget(results[id]!, budget);
 
     if (pause) {
-      state.pending = { toolCallId: pause.toolCallId, questions: pause.questions, results };
+      state.pending = { questionSetId: randomUUID(), ...pause, results };
       logger.info({ userId, rounds: round, questions: pause.questions.length, durationMs: Date.now() - t0 }, "Coauthor turn: пауза на ask_user");
       return "questions";
     }

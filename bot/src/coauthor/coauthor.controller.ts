@@ -64,10 +64,10 @@ export class CoauthorController {
   @Sse(":id/answer", POST)
   @HttpCode(200)
   answer(@CurrentUser() userId: string, @Param("id", ParseIntPipe) id: number, @Body() body: CoauthorAnswerDto) {
-    const input = body.skipped
-      ? { skipped: true as const, note: body.note }
-      : { skipped: false as const, answers: body.answers ?? [], note: body.note };
-    return this.turns.answer(userId, id, input);
+    const { questionSetId, note } = body;
+    return this.turns.answer(userId, id, body.skipped
+      ? { questionSetId, skipped: true, note }
+      : { questionSetId, skipped: false, answers: body.answers ?? [], note });
   }
 
   @Put(":id/block")

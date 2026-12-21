@@ -177,8 +177,9 @@ export type CoauthorLiveItem =
 export type CoauthorFeedItem =
   | { kind: "user"; text: string }
   | CoauthorLiveItem
-  /** Вопросы ИИ (ask_user). answers: null — ещё ждут ответа; skipped — пользователь пропустил. */
-  | { kind: "questions"; questions: AskUserQuestion[]; answers: string[] | null; skipped?: boolean };
+  /** Только открытая форма получает ID конкретной паузы на ask_user. */
+  | { kind: "questions"; questions: AskUserQuestion[]; answers: null; questionSetId: string }
+  | { kind: "questions"; questions: AskUserQuestion[]; answers: string[]; skipped?: boolean };
 
 /** Полный чат соавтора (GET /coauthor/:id и ответы всех действий). */
 export interface CoauthorChat {
@@ -239,7 +240,10 @@ export interface CoauthorRewriteInput extends CoauthorMessageInput {
 }
 
 /** Тело POST /coauthor/:id/answer — ответы на вопросы ИИ по порядку или отказ. */
-export type CoauthorAnswerInput = { skipped: true; note?: string } | { skipped: false; answers: string[]; note?: string };
+export type CoauthorAnswerInput = { questionSetId: string; note?: string } & (
+  | { skipped: true }
+  | { skipped: false; answers: string[] }
+);
 
 /** Тело POST /coauthor/:id/review — принять или отклонить правки. */
 export interface CoauthorReviewInput {
@@ -264,6 +268,7 @@ export type CoauthorError =
   | "no_cards"
   | "questions_pending"
   | "no_pending_question"
+  | "questions_changed"
   | "history_changed"
   | "answers_mismatch"
   | "turn_failed";

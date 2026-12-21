@@ -76,7 +76,7 @@ export function buildFeed(state: CoauthorState): CoauthorFeedItem[] {
     for (const call of m.toolCalls) {
       if (call.function.name !== ASK_USER_TOOL_NAME) continue;
       if (pending?.toolCallId === call.id) {
-        feed.push({ kind: "questions", questions: pending.questions, answers: null });
+        feed.push({ kind: "questions", questionSetId: pending.questionSetId, questions: pending.questions, answers: null });
         continue;
       }
       const questions = parseAskUserArguments(call.function.arguments);

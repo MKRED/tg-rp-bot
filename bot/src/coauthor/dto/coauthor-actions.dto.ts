@@ -27,8 +27,11 @@ export class CoauthorRewriteDto extends CoauthorMessageDto implements CoauthorRe
   historyRevision!: string;
 }
 
-/** Тело POST /api/coauthor/:id/answer — как у ответа на вопросы генерации карточки, без categoryId. */
+/** Тело POST /api/coauthor/:id/answer. ID показанного набора обязателен и при пропуске. */
 export class CoauthorAnswerDto {
+  @Matches(/^[\w-]{1,64}$/, { message: "Обновите страницу, чтобы ответить на вопросы ИИ" })
+  questionSetId!: string;
+
   @Transform(({ value }: { value: unknown }) => value === true)
   @IsBoolean()
   skipped = false;

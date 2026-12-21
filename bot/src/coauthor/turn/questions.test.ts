@@ -3,6 +3,7 @@ import { askUserResult, resolvePendingQuestions } from "./questions.js";
 import { emptyCoauthorState, type PendingQuestions } from "./state.js";
 
 const pending: PendingQuestions = {
+  questionSetId: "set1",
   toolCallId: "ask",
   questions: [{ question: "Who is 'her'?" }, { question: "Tone?" }],
   results: { edit: '{"ok":true}' },
@@ -10,14 +11,15 @@ const pending: PendingQuestions = {
 
 describe("askUserResult", () => {
   it("пустой ответ — явный отказ, note — отдельным полем", () => {
-    const json = JSON.parse(askUserResult(pending, { skipped: false, answers: ["Elena", " "], note: "short" })!);
+    const json = JSON.parse(askUserResult(pending, { questionSetId: "set1", skipped: false, answers: ["Elena", " "], note: "short" })!);
+    expect(json).not.toHaveProperty("questionSetId");
     expect(json.answers[0].answer).toBe("Elena");
     expect(json.answers[1].answer).toBe("(user declined to answer)");
     expect(json.additional_user_instructions).toBe("short");
   });
 
   it("число ответов не совпало — null", () => {
-    expect(askUserResult(pending, { skipped: false, answers: ["one"] })).toBeNull();
+    expect(askUserResult(pending, { questionSetId: "set1", skipped: false, answers: ["one"] })).toBeNull();
   });
 });
 

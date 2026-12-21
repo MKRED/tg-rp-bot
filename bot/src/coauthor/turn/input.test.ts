@@ -120,7 +120,7 @@ describe("custom-вызов после паузы на вопросах", () => 
         ],
       },
     );
-    state.pending = { toolCallId: "a1", questions: [{ question: "Tone?" }], results: { p1: '{"ok":true,"proposals":[]}' } };
+    state.pending = { questionSetId: "set1", toolCallId: "a1", questions: [{ question: "Tone?" }], results: { p1: '{"ok":true,"proposals":[]}' } };
     resolvePendingQuestions(state, '{"answers":[]}');
     const input = build(state.messages);
     expect(input.slice(-4).map(kind)).toEqual(["function_call", "custom_tool_call", "function_call_output", "custom_tool_call_output"]);

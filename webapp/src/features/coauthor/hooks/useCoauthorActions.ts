@@ -69,8 +69,10 @@ export function useCoauthorActions(chatId: number, setChat: Dispatch<SetStateAct
     } catch (err) {
       if (err instanceof ApiError) {
         console.error("Coauthor turn refused", err);
-        // В другой вкладке могли появиться вопросы или уже ответить на них.
-        if (err.message === "questions_pending" || err.message === "no_pending_question") await reloadChat();
+        // В другой вкладке могли открыть, закрыть или заменить набор вопросов.
+        if (err.message === "questions_pending" || err.message === "no_pending_question" || err.message === "questions_changed") {
+          await reloadChat();
+        }
         clearLive();
         showToast({ type: "error", message: coauthorErrorMessage(err) });
         return false;

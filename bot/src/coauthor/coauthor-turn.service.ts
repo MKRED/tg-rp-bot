@@ -92,6 +92,7 @@ export class CoauthorTurnService {
   answer(userId: string, chatId: number, input: CoauthorAnswerInput): Promise<Observable<MessageEvent>> {
     return this.turn(userId, chatId, (state) => {
       if (!state.pending) throw refuse(404, "no_pending_question");
+      if (input.questionSetId !== state.pending.questionSetId) throw refuse(409, "questions_changed");
       const result = askUserResult(state.pending, input);
       if (result === null) throw refuse(400, "answers_mismatch");
       resolvePendingQuestions(state, result);

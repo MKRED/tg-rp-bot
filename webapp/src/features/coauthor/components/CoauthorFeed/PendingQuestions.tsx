@@ -5,11 +5,12 @@ import type { CoauthorAnswerInput } from "../../types/coauthor";
 import { AnsweredQuestions } from "./AnsweredQuestions";
 
 interface PendingQuestionsProps {
+  questionSetId: string;
   questions: AskUserQuestion[];
   onAnswer: (input: CoauthorAnswerInput) => Promise<void>;
 }
 
-export function PendingQuestions({ questions, onAnswer }: PendingQuestionsProps) {
+export function PendingQuestions({ questionSetId, questions, onAnswer }: PendingQuestionsProps) {
   // После ошибки сервер может вернуть те же вопросы новым массивом. Пока ключ блока
   // прежний, сохраняем ссылку, чтобы карусель не сбросила ответы, дополнение и шаг.
   const [draftQuestions] = useState(questions);
@@ -32,8 +33,8 @@ export function PendingQuestions({ questions, onAnswer }: PendingQuestionsProps)
           title={draftQuestions.length > 1 ? "Вопросы ИИ" : "Вопрос ИИ"}
           questions={draftQuestions}
           submitting={submitted !== null}
-          onSubmit={(answers, note) => void submit({ skipped: false, answers, note })}
-          onSkipAll={(note) => void submit({ skipped: true, note })}
+          onSubmit={(answers, note) => void submit({ questionSetId, skipped: false, answers, note })}
+          onSkipAll={(note) => void submit({ questionSetId, skipped: true, note })}
         />
       </div>
       {submitted && (

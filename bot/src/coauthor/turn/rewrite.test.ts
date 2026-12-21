@@ -25,7 +25,7 @@ function setup() {
     { role: "user", content: "later" },
     { role: "assistant", content: null, toolCalls: [call("c", "edit_block"), call("q", "ask_user")] },
   ];
-  state.pending = { toolCallId: "q", questions: [{ question: "Why?" }], results: { c: '{"proposal_id":"p4"}' } };
+  state.pending = { questionSetId: "set1", toolCallId: "q", questions: [{ question: "Why?" }], results: { c: '{"proposal_id":"p4"}' } };
   state.proposals = [
     proposal("p1", "superseded"), proposal("p2", "superseded"), proposal("p3", "pending", "speech"),
     proposal("p4", "pending"), proposal("p5", "pending", "other"),
