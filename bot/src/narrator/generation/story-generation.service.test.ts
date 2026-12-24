@@ -5,16 +5,43 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("../../logger.js", () => ({ default: { warn: vi.fn(), error: vi.fn(), info: vi.fn(), debug: vi.fn() } }));
 vi.mock("../../db/index.js", () => ({ db: {}, schema: {} }));
 const streamCompletion = vi.hoisted(() => vi.fn());
-vi.mock("../../common/stream-completion.js", async (importOriginal) => ({ ...(await importOriginal<object>()), streamCompletion }));
-const needsAutoCompaction = vi.hoisted(() => vi.fn());
-vi.mock("../compaction/story-compaction-plan.js", () => ({ needsAutoCompaction }));
-vi.mock("./story-completion.js", () => ({ buildStoryCompletion: () => ({ msgs: [{ role: "user", content: "ход" }], samplingOpts: {}, compactComponentEnabled: true }) }));
-
+vi.mock("../../common/stream-completion.js", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  streamCompletion,
+}));
 const { StoryGenerationService } = await import("./story-generation.service.js");
 type A = ConstructorParameters<typeof StoryGenerationService>;
 
 const ROW = { id: 5, activeMessageId: 10, templateId: 2, presetId: 3, bookId: 1 };
-const CTX = { story: { id: 5 } };
+const CTX = {
+  story: { id: 5, premise: "", activeMessageId: 10, messages: [{ id: 10, kind: "beat", role: "assistant", content: "Начало" }] },
+  template: {
+    promptOrder: [
+      { id: "compact", enabled: true },
+      { id: "history", enabled: true },
+    ],
+    continueMarker: "[Дальше!]",
+    leadingUserMarker: "",
+    systemPrompt: "test",
+  },
+  settings: { compactEnabled: true, compactAutoEnabled: true, compactPortion: 2000 },
+  preset: null,
+  entries: [],
+  memory: null,
+};
+const full = () => ({
+  ...CTX,
+  preset: { contextSize: 15000, maxTokens: 2048 },
+  story: {
+    ...CTX.story,
+    messages: Array.from({ length: 8 }, (_, i) => ({
+      id: i + 3,
+      role: "assistant",
+      kind: "beat",
+      content: " scene".repeat(2000),
+    })),
+  },
+});
 
 function setup() {
   const calls: string[] = [];
@@ -33,22 +60,23 @@ function setup() {
     moveCursorToLeaf: vi.fn(async (_s: number, id: number) => void calls.push(`leaf:${id}`)),
     removeSubtree: vi.fn(async (_u: number, _s: number, id: number) => (calls.push(`remove:${id}`), true)),
   };
-  const templates = { findOne: vi.fn().mockResolvedValue({ continueMarker: "[Дальше!]", leadingUserMarker: "" }) };
-  const compaction = { compact: vi.fn(async () => (calls.push("compact"), 1)) };
+  const compaction = { run: vi.fn((_id, _request, action) => action()), step: vi.fn(async () => (calls.push("compact"), 1)) };
   const service = new StoryGenerationService(
     access as unknown as A[0],
     messages as unknown as A[1],
-    templates as unknown as A[2],
-    compaction as unknown as A[3],
-    {} as A[4],
+    compaction as unknown as A[2],
+    {} as A[3],
   );
-  return { service, access, messages, templates, compaction, calls };
+  return { service, access, messages, compaction, calls };
 }
 
 function collect(obs: Observable<MessageEvent>) {
   return new Promise<{ type: string; data: unknown }[]>((resolve) => {
     const events: { type: string; data: unknown }[] = [];
-    obs.subscribe({ next: (e) => events.push({ type: e.type!, data: JSON.parse(e.data as string) }), complete: () => resolve(events) });
+    obs.subscribe({
+      next: (e) => events.push({ type: e.type!, data: JSON.parse(e.data as string) }),
+      complete: () => resolve(events),
+    });
   });
 }
 
@@ -60,7 +88,6 @@ const httpError = async (p: Promise<unknown>) => {
 
 beforeEach(() => {
   streamCompletion.mockReset().mockResolvedValue({ content: "Бит" });
-  needsAutoCompaction.mockReset().mockReturnValue(false);
 });
 
 describe("StoryGenerationService.advance", () => {
@@ -68,14 +95,23 @@ describe("StoryGenerationService.advance", () => {
     const { service, messages, calls } = setup();
     const events = await collect(await service.advance(1, 5, "рыцарь входит"));
     expect(events.map((e) => e.type)).toEqual(["userMessage", "done"]);
-    expect(messages.insert).toHaveBeenNthCalledWith(1, 1, 5, 10, "user", "directive", "рыцарь входит");
-    expect(calls).toEqual(["insert:directive", "setCursor:100", "context", "insert:beat", "leaf:101"]);
+    expect(messages.insert).toHaveBeenNthCalledWith(
+      1,
+      1,
+      5,
+      10,
+      "user",
+      "directive",
+      "рыцарь входит",
+      expect.objectContaining({ memoryVersionId: null, memoryEnabled: true }),
+    );
+    expect(calls).toEqual(["context", "insert:directive", "setCursor:100", "insert:beat", "leaf:101"]);
   });
 
   it("пусто — continue с маркером шаблона истории", async () => {
     const { service, messages } = setup();
     await collect(await service.advance(1, 5, ""));
-    expect(messages.insert).toHaveBeenNthCalledWith(1, 1, 5, 10, "user", "continue", "[Дальше!]");
+    expect(messages.insert).toHaveBeenNthCalledWith(1, 1, 5, 10, "user", "continue", "[Дальше!]", expect.any(Object));
   });
 
   it("нет курсора — 400 до потока; чужая история — 404", async () => {
@@ -95,32 +131,40 @@ describe("StoryGenerationService.advance", () => {
     expect(messages.removeSubtree).toHaveBeenCalledWith(1, 5, 100);
   });
 
-  it("авто-сжатие: статус в ленте, сжатие, контекст перечитан до генерации", async () => {
-    const { service, calls } = setup();
-    needsAutoCompaction.mockReturnValueOnce(true);
-    const events = await collect(await service.advance(1, 5, "x"));
-    expect(events.map((e) => e.type)).toEqual(["userMessage", "status", "done"]);
-    expect(events[1]!.data).toEqual({ phase: "compacting" });
-    expect(calls).toEqual(["insert:directive", "setCursor:100", "context", "compact", "context", "insert:beat", "leaf:101"]);
+  it.each(["директива", ""])("одна порция без записи хода %s", async (directive) => {
+    const { service, access, messages, calls } = setup();
+    access.requireContext.mockResolvedValueOnce(full());
+    const events = await collect(await service.advance("1", 5, directive));
+    expect(events.map((e) => e.type)).toEqual(["status", "compacted"]);
+    expect(events[0]).toMatchObject({ data: { phase: "compacting", steps: 2 } });
+    expect(access.requireContext).toHaveBeenCalledTimes(2);
+    expect(calls).toEqual(["compact", "context"]);
+    expect(messages.insert).not.toHaveBeenCalled();
+    expect(streamCompletion).not.toHaveBeenCalled();
   });
-
-  it("сбой авто-сжатия генерацию не роняет; контекст перечитан (часть пересказов могла записаться)", async () => {
-    const { service, compaction, calls } = setup();
-    needsAutoCompaction.mockReturnValueOnce(true);
-    compaction.compact.mockRejectedValueOnce(new Error("segment 2 failed"));
-    const events = await collect(await service.advance(1, 5, "x"));
-    expect(events.map((e) => e.type)).toEqual(["userMessage", "status", "done"]);
-    expect(calls.filter((c) => c === "context")).toHaveLength(2);
+  it("ошибка сжатия не запускает генерацию", async () => {
+    const { service, access, compaction, messages } = setup();
+    access.requireContext.mockResolvedValueOnce(full());
+    compaction.step.mockRejectedValueOnce(new Error("bad patch"));
+    expect((await collect(await service.advance("1", 5, "x"))).map((e) => e.type)).toEqual(["status", "error"]);
+    expect(messages.insert).not.toHaveBeenCalled();
   });
-
-  it("сбой проверки авто-сжатия — без сжатия, генерация идёт", async () => {
-    const { service, compaction } = setup();
-    needsAutoCompaction.mockImplementationOnce(() => {
-      throw new Error("bad preset");
-    });
-    const events = await collect(await service.advance(1, 5, "x"));
-    expect(events.map((e) => e.type)).toEqual(["userMessage", "done"]);
-    expect(compaction.compact).not.toHaveBeenCalled();
+  it("если мало живой истории, предупреждаем и отвечаем", async () => {
+    const { service, access } = setup();
+    const ctx = full();
+    ctx.settings = { ...ctx.settings, compactPortion: 10000 };
+    access.requireContext.mockResolvedValueOnce(ctx);
+    expect((await collect(await service.advance("1", 5, "x"))).map((e) => e.type)).toEqual([
+      "historyTrimmed",
+      "userMessage",
+      "done",
+    ]);
+  });
+  it("слишком длинная директива не теряется", async () => {
+    const { service, access, messages } = setup();
+    access.requireContext.mockResolvedValueOnce({ ...CTX, preset: { contextSize: 15000, maxTokens: 2048 } });
+    expect((await collect(await service.advance("1", 5, " text".repeat(16000)))).map((e) => e.type)).toEqual(["error"]);
+    expect(messages.insert).not.toHaveBeenCalled();
   });
 });
 
@@ -133,7 +177,7 @@ describe("StoryGenerationService.regenerate", () => {
     const events = await collect(await service.regenerate(1, 5, 12));
     expect(events.map((e) => e.type)).toEqual(["done"]);
     expect(calls).toEqual(["setCursor:11", "context", "insert:beat", "leaf:100"]);
-    expect(messages.insert).toHaveBeenCalledWith(1, 5, 11, "assistant", "beat", "Бит");
+    expect(messages.insert).toHaveBeenCalledWith(1, 5, 11, "assistant", "beat", "Бит", expect.any(Object));
   });
 
   it.each([
@@ -156,11 +200,50 @@ describe("StoryGenerationService.regenerate", () => {
     expect(messages.moveCursorToLeaf).not.toHaveBeenCalled();
   });
 
-  it("контекст не собрался после подъёма курсора — курсор на место, 404 наружу", async () => {
+  it("контекст не собрался после подъёма курсора — курсор на место, событие error", async () => {
     const { service, access, messages } = setup();
     access.requireMessage.mockResolvedValue(beat());
     access.requireContext.mockRejectedValueOnce(new NotFoundException("Story not found"));
-    expect((await httpError(service.regenerate(1, 5, 12))).status).toBe(404);
+    expect((await collect(await service.regenerate(1, 5, 12))).map((e) => e.type)).toEqual(["error"]);
     expect(messages.setCursor).toHaveBeenLastCalledWith(5, 10);
   });
+});
+
+it("две отдельные порции, затем ровно один ход с последней памятью", async () => {
+  const { service, access, compaction, messages } = setup();
+  const context = full();
+  access.requireContext.mockImplementation(async () => context);
+  let version = 0;
+  compaction.step.mockImplementation(async () => {
+    version++;
+    Object.assign(context, { memory: { memory: "updated", pinned: "", id: version, coveredThrough: version + 2 } });
+    return 1;
+  });
+  for (const remaining of [1, 0]) {
+    const events = await collect(await service.advance("u", 5, "test"));
+    expect(events.at(-1)).toMatchObject({ type: "compacted", data: { remaining } });
+    expect(messages.insert).not.toHaveBeenCalled();
+  }
+  const final = await collect(await service.advance("u", 5, "test"));
+  expect(final.map((e) => e.type)).toEqual(["userMessage", "done"]);
+  expect(compaction.step).toHaveBeenCalledTimes(2);
+  expect(streamCompletion).toHaveBeenCalledTimes(1);
+  expect(messages.insert).toHaveBeenCalledTimes(2);
+  expect(messages.insert).toHaveBeenNthCalledWith(
+    1,
+    "u",
+    5,
+    10,
+    "user",
+    "directive",
+    "test",
+    expect.objectContaining({ memoryVersionId: 2 }),
+  );
+});
+it("отклоняет директиву из другой ветки до сжатия или записи", async () => {
+  const { service, messages, compaction } = setup();
+  const events = await collect(await service.advance("1", 5, "Draft", undefined, 33));
+  expect(events.map((e) => e.type)).toEqual(["error"]);
+  expect(messages.insert).not.toHaveBeenCalled();
+  expect(compaction.step).not.toHaveBeenCalled();
 });

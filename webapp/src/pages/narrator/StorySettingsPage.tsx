@@ -1,13 +1,7 @@
 import { Clapperboard } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
-import {
-  ROUTES,
-  bookEditPath,
-  narratorTemplateEditPath,
-  presetEditPath,
-  storySettingsPath,
-} from "../../app/routes";
+import { ROUTES, bookEditPath, narratorTemplateEditPath, presetEditPath, storySettingsPath } from "../../app/routes";
 import { useTransitionNavigate } from "../../app/useTransitionNavigate";
 import { AppPage } from "../../shared/components/AppPage";
 import { DeleteButton } from "../../shared/components/DeleteButton";
@@ -68,12 +62,13 @@ export function StorySettingsPage() {
   }, [story]);
 
   const handleUpdate = async (patch: Partial<StorySettings>) => {
-    if (!(await update(patch))) showToast({ type: "error", message: "Не удалось сохранить настройку" });
+    if (await update(patch)) {
+      if (patch.compactEnabled !== undefined || patch.compactPortion !== undefined) await reloadStats();
+    } else showToast({ type: "error", message: "Не удалось сохранить настройку" });
   };
 
   // returnTo — чтобы «Назад» Telegram с экрана книги/шаблона/пресета вернула сюда (BackButtonBridge).
-  const openLink = (target: StoryLinkTarget) =>
-    navigate(linkPath(target), { state: { returnTo: storySettingsPath(storyId) } });
+  const openLink = (target: StoryLinkTarget) => navigate(linkPath(target), { state: { returnTo: storySettingsPath(storyId) } });
 
   const handlePremiseChange = async (next: string) => {
     const trimmed = next.trim();
@@ -83,6 +78,7 @@ export function StorySettingsPage() {
       const res = await updateStoryPremise(storyId, trimmed);
       savedPremise.current = res.premise;
       setPremise(res.premise);
+      void reloadStats();
     } catch (err) {
       console.error("Failed to update story premise", err);
       setPremise(savedPremise.current);
@@ -111,7 +107,11 @@ export function StorySettingsPage() {
   const loading = storyLoading || settingsLoading || statsLoading;
 
   return (
-    <AppPage title="Настройки истории" tabTitle={story && `${story.title ?? story.book.name} — настройки истории`} loading={loading}>
+    <AppPage
+      title="Настройки истории"
+      tabTitle={story && `${story.title ?? story.book.name} — настройки истории`}
+      loading={loading}
+    >
       {!story ? (
         <EmptyState icon={Clapperboard} title="История не найдена" description="Возможно, она была удалена." />
       ) : (
@@ -143,6 +143,7 @@ export function StorySettingsPage() {
             description="Кнопка перевода под битами и директивами"
           />
           <StoryCompactCard
+            messages={story.messages}
             storyId={storyId}
             settings={settings}
             onUpdate={handleUpdate}

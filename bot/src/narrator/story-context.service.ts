@@ -3,7 +3,7 @@ import { EntriesPromptRepository } from "../knowledge-books/entries/entries-prom
 import { NarratorTemplatesRepository } from "../narrator-templates/narrator-templates.repository.js";
 import { PresetsRepository } from "../presets/presets.repository.js";
 import { CompactionsRepository } from "./compaction/compactions.repository.js";
-import { compactComponentOn, type StoryContext, storyPromptOrder } from "./generation/story-completion.js";
+import { type StoryContext } from "./generation/story-completion.js";
 import { StoryMessagesRepository, type StoryMessageRow } from "./messages/story-messages.repository.js";
 import { StorySettingsRepository } from "./settings/story-settings.repository.js";
 import { StoriesRepository, type StoryRow } from "./stories/stories.repository.js";
@@ -45,10 +45,7 @@ export class StoryContextService {
     return { story, msg };
   }
 
-  /**
-   * История с активным путём + шаблон, пресет, настройки, записи книги и пересказы. Пересказы
-   * читаем, только если сжатие включено и в шаблоне, и в настройках — иначе они не применяются.
-   */
+  /** Ссылка на память нужна и при выключенном сжатии, чтобы её унаследовали новые биты. */
   async requireContext(userId: string, storyId: number): Promise<StoryContext> {
     const story = await this.stories.findDetail(userId, storyId);
     if (!story) throw new NotFoundException(STORY_NOT_FOUND);
@@ -58,8 +55,16 @@ export class StoryContextService {
       this.settings.get(storyId),
       this.entries.findActive(userId, story.book.id),
     ]);
-    const compactOn = compactComponentOn(storyPromptOrder(template ?? null)) && settings.compactEnabled;
-    const compactions = compactOn && story.activeMessageId != null ? await this.compactions.list(userId, storyId) : [];
-    return { story, template: template ?? null, preset: preset ?? null, settings, compactions, entries };
+    const point = story.activeMessageId == null ? null : await this.compactions.current(userId, storyId, story.activeMessageId);
+    const replay = story.messages.at(-1)?.role === "user";
+    return {
+      story,
+      template: template ?? null,
+      preset: preset ?? null,
+      settings,
+      entries,
+      memory: point?.version ?? null,
+      replayEnabled: replay ? (point?.enabled ?? false) : undefined,
+    };
   }
 }

@@ -1,3 +1,4 @@
+import { answerLimit, DEFAULT_ANSWER, MAX_CONTEXT_SIZE, MIN_ANSWER, MIN_CONTEXT_SIZE } from "@tg-rp-bot/shared";
 import { Button, Stack } from "@mantine/core";
 import { useState } from "react";
 import { DeleteButton } from "../../../shared/components/DeleteButton";
@@ -22,8 +23,7 @@ function initSampling(initial?: PresetInput): SamplingState {
   const state = {} as SamplingState;
   for (const spec of Object.values(SAMPLING_SPECS)) {
     const v = initial ? initial[spec.key] : null;
-    state[spec.key] =
-      v == null ? { value: spec.default, enabled: false } : { value: v, enabled: true };
+    state[spec.key] = v == null ? { value: spec.default, enabled: false } : { value: v, enabled: true };
   }
   return state;
 }
@@ -41,15 +41,18 @@ export function PresetForm({ initial, submitting, onSubmit, onDelete }: PresetFo
   const [model, setModel] = useState(initial?.model ?? DEFAULT_DEEPSEEK_MODEL);
   const [contextUnlimited, setContextUnlimited] = useState(initial?.contextUnlimited ?? false);
   const [contextSize, setContextSize] = useState<string | number>(initial?.contextSize ?? "");
-  const [maxTokens, setMaxTokens] = useState<string | number>(initial?.maxTokens ?? "");
+  const [maxTokens, setMaxTokens] = useState<string | number>(initial?.maxTokens ?? DEFAULT_ANSWER);
   const [streaming, setStreaming] = useState(initial?.streaming ?? false);
   const [sampling, setSampling] = useState<SamplingState>(() => initSampling(initial));
   const [requestReasoning, setRequestReasoning] = useState(initial?.requestReasoning ?? false);
-  const [reasoningEffort, setReasoningEffort] = useState<ReasoningEffort>(
-    initial?.reasoningEffort ?? DEFAULT_EFFORT,
-  );
+  const [reasoningEffort, setReasoningEffort] = useState<ReasoningEffort>(initial?.reasoningEffort ?? DEFAULT_EFFORT);
 
-  const canSubmit = name.trim().length > 0 && !submitting;
+  const windowSize = contextUnlimited ? null : toPositiveInt(contextSize);
+  const reserve = toPositiveInt(maxTokens);
+  const validWindow =
+    contextUnlimited || (windowSize != null && windowSize >= MIN_CONTEXT_SIZE && windowSize <= MAX_CONTEXT_SIZE);
+  const validAnswer = reserve != null && reserve >= MIN_ANSWER && reserve <= answerLimit(validWindow ? windowSize : null);
+  const canSubmit = name.trim().length > 0 && validWindow && validAnswer && !submitting;
 
   const updateSampling = (key: SamplingKey, value: number, enabled: boolean) => {
     setSampling((prev) => ({ ...prev, [key]: { value, enabled } }));
@@ -70,8 +73,8 @@ export function PresetForm({ initial, submitting, onSubmit, onDelete }: PresetFo
       model,
       contextUnlimited,
       // при «неограниченном» размер контекста не нужен
-      contextSize: contextUnlimited ? null : toPositiveInt(contextSize),
-      maxTokens: toPositiveInt(maxTokens),
+      contextSize: windowSize,
+      maxTokens: reserve,
       streaming,
       ...samplingPayload,
       requestReasoning,
@@ -86,6 +89,8 @@ export function PresetForm({ initial, submitting, onSubmit, onDelete }: PresetFo
         contextUnlimited={contextUnlimited}
         contextSize={contextSize}
         maxTokens={maxTokens}
+        validWindow={validWindow}
+        validAnswer={validAnswer}
         streaming={streaming}
         onName={setName}
         onContextUnlimited={setContextUnlimited}

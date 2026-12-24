@@ -13,8 +13,8 @@ export type StoryPromptOptions = {
   premise: string;
   /** Тексты always_on-записей книги знаний (уже отфильтрованы и резолвнуты). */
   lorebook: string[];
-  /** Готовые пересказы сжатых сообщений активной ветки (compact), по порядку. Пусто/нет = нет сжатия. */
-  compactSummaries?: string[];
+  /** Основной текст и закрепления одной версии активной ветки. */
+  memory?: { memory: string; pinned: string } | null;
   /** Активный путь истории; последний узел — живой триггер (user-ход текущей генерации). */
   history: StoryMessage[];
   /** Порядок и включённость компонентов запроса (из шаблона или DEFAULT_NARRATOR_PROMPT_ORDER). */

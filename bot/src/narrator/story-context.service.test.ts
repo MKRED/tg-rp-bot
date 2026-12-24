@@ -16,7 +16,7 @@ function setup() {
   const stories = { findRow: vi.fn().mockResolvedValue(ROW), findDetail: vi.fn().mockResolvedValue(DETAIL) };
   const messages = { findOne: vi.fn() };
   const settings = { get: vi.fn().mockResolvedValue({ compactEnabled: true }) };
-  const compactions = { list: vi.fn().mockResolvedValue([{ id: 1 }]) };
+  const compactions = { current: vi.fn().mockResolvedValue({ version: { id: 1 } }) };
   const templates = { findOne: vi.fn().mockResolvedValue({ promptOrder: compactOrder(true) }) };
   const presets = { findOne: vi.fn().mockResolvedValue({ id: 3 }) };
   const entries = { findActive: vi.fn().mockResolvedValue([]) };
@@ -49,21 +49,11 @@ describe("StoryContextService", () => {
     expect(messages.findOne).toHaveBeenCalledWith(1, 5, 9);
   });
 
-  it("контекст: пересказы читаются, когда сжатие включено и в шаблоне, и в настройках", async () => {
-    const { service, compactions } = setup();
-    expect((await service.requireContext(1, 5)).compactions).toEqual([{ id: 1 }]);
-    expect(compactions.list).toHaveBeenCalledWith(1, 5);
-  });
-
-  it.each([
-    { name: "выключено в настройках", settings: { compactEnabled: false }, order: compactOrder(true) },
-    { name: "компонент выключен в шаблоне", settings: { compactEnabled: true }, order: compactOrder(false) },
-  ])("контекст: $name — пересказы не читаем", async ({ settings, order }) => {
+  it.each([true, false])("память для продолжения сохраняется при compactEnabled=%s", async (compactEnabled) => {
     const s = setup();
-    s.settings.get.mockResolvedValueOnce(settings);
-    s.templates.findOne.mockResolvedValueOnce({ promptOrder: order });
-    expect((await s.service.requireContext(1, 5)).compactions).toEqual([]);
-    expect(s.compactions.list).not.toHaveBeenCalled();
+    s.settings.get.mockResolvedValue({ compactEnabled });
+    expect((await s.service.requireContext("1", 5)).memory).toEqual({ id: 1 });
+    expect(s.compactions.current).toHaveBeenCalledWith("1", 5, 9);
   });
 
   it("контекст: шаблон удалён — null, генерация не падает", async () => {

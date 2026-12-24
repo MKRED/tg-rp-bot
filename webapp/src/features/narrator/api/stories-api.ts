@@ -17,13 +17,8 @@ import { readStorySSE } from "./sse";
 
 /** CRUD-обёртки и стриминговое ведение narrator-историй. Граница webapp → /api/stories. */
 
-export function listStories(
-  page = 1,
-  pageSize = 50,
-): Promise<StoryListResponse> {
-  return apiFetch<StoryListResponse>(
-    `/stories?page=${page}&pageSize=${pageSize}`,
-  );
+export function listStories(page = 1, pageSize = 50): Promise<StoryListResponse> {
+  return apiFetch<StoryListResponse>(`/stories?page=${page}&pageSize=${pageSize}`);
 }
 
 export function getStory(id: number): Promise<{ story: StoryDetail }> {
@@ -60,7 +55,9 @@ export type StoryStreamEvents = {
   onToken?: (text: string) => void;
   onReset?: () => void;
   /** Статус-событие фоновой фазы перед битом (напр. phase:"compacting" — авто-сжатие истории). */
-  onStatus?: (phase: string) => void;
+  onCompacted?: (message: string) => void;
+  onHistoryTrimmed?: (message: string) => void;
+  onStatus?: (phase: string, steps: number) => void;
   onDone?: (msg: StoryMessage) => void;
   onError?: (message: string) => void;
 };
@@ -69,7 +66,9 @@ function dispatch(events: StoryStreamEvents, event: string, data: Record<string,
   if (event === SSE_EVENTS.userMessage) events.onUserMessage?.(data as unknown as StoryMessage);
   else if (event === SSE_EVENTS.token) events.onToken?.(data.text as string);
   else if (event === SSE_EVENTS.reset) events.onReset?.();
-  else if (event === SSE_EVENTS.status) events.onStatus?.(data.phase as string);
+  else if (event === SSE_EVENTS.status) events.onStatus?.(data.phase as string, Number(data.steps));
+  else if (event === SSE_EVENTS.compacted) events.onCompacted?.(String(data.message));
+  else if (event === SSE_EVENTS.historyTrimmed) events.onHistoryTrimmed?.(String(data.message));
   else if (event === SSE_EVENTS.done) events.onDone?.(data as unknown as StoryMessage);
   else if (event === SSE_EVENTS.error) events.onError?.(data.message as string);
 }
@@ -77,23 +76,20 @@ function dispatch(events: StoryStreamEvents, event: string, data: Record<string,
 /** Двигает историю вперёд: пустая директива = «Дальше» (continue), непустая = режиссёрская директива. */
 export async function advanceStory(
   storyId: number,
+  pointId: number | undefined,
   directive: string,
   events: StoryStreamEvents,
 ): Promise<void> {
   await readStorySSE(
     `/stories/${storyId}/advance`,
-    { directive } satisfies AdvanceStoryRequest,
+    { directive, pointId, requestId: crypto.randomUUID() } satisfies AdvanceStoryRequest,
     (e, d) => dispatch(events, e, d),
     (m) => events.onError?.(m),
   );
 }
 
 /** Перегенерирует бит как нового сиблинга под тем же user-ходом. */
-export async function regenerateBeat(
-  storyId: number,
-  msgId: number,
-  events: StoryStreamEvents,
-): Promise<void> {
+export async function regenerateBeat(storyId: number, msgId: number, events: StoryStreamEvents): Promise<void> {
   await readStorySSE(
     `/stories/${storyId}/messages/${msgId}/regenerate`,
     {},
@@ -117,23 +113,16 @@ export async function translateStoryMessage(
   opts?: { force?: boolean },
 ): Promise<string> {
   const body: TranslateMessageRequest = { targetLang, force: opts?.force ?? false };
-  const res = await apiFetch<TranslationResponse>(
-    `/stories/${storyId}/messages/${msgId}/translate`,
-    { method: "POST", body: JSON.stringify(body) },
-  );
+  const res = await apiFetch<TranslationResponse>(`/stories/${storyId}/messages/${msgId}/translate`, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
   return res.translation;
 }
 
 /** Убирает закэшированный перевод бита/директивы для одного языка. */
-export async function deleteStoryTranslation(
-  storyId: number,
-  msgId: number,
-  targetLang: string,
-): Promise<void> {
-  await apiFetch(
-    `/stories/${storyId}/messages/${msgId}/translate?lang=${encodeURIComponent(targetLang)}`,
-    { method: "DELETE" },
-  );
+export async function deleteStoryTranslation(storyId: number, msgId: number, targetLang: string): Promise<void> {
+  await apiFetch(`/stories/${storyId}/messages/${msgId}/translate?lang=${encodeURIComponent(targetLang)}`, { method: "DELETE" });
 }
 
 export function deleteStoryMessage(storyId: number, msgId: number): Promise<void> {
@@ -144,11 +133,7 @@ export function deleteStoryMessage(storyId: number, msgId: number): Promise<void
  * Правит текст бита на месте (любого, включая openingBeat) — без перегенерации и без нового
  * сиблинга. Сервер сбрасывает кэш перевода этого сообщения (он относился к старому тексту).
  */
-export function editStoryBeat(
-  storyId: number,
-  msgId: number,
-  content: string,
-): Promise<EditStoryBeatResponse> {
+export function editStoryBeat(storyId: number, msgId: number, content: string): Promise<EditStoryBeatResponse> {
   return apiFetch<EditStoryBeatResponse>(`/stories/${storyId}/messages/${msgId}/edit`, {
     method: "POST",
     body: JSON.stringify({ content } satisfies EditStoryBeatRequest),

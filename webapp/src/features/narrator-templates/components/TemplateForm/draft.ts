@@ -1,3 +1,4 @@
+import { DEFAULT_MEMORY_PROMPT } from "@tg-rp-bot/shared";
 import {
   DEFAULT_CONTINUE_MARKER,
   DEFAULT_LEADING_USER_MARKER,
@@ -18,7 +19,7 @@ export function toDraft(initial?: NarratorTemplate): NarratorTemplateInput {
     auxiliarySystemPrompt: initial?.auxiliarySystemPrompt ?? "",
     postHistoryInstruction: initial?.postHistoryInstruction ?? "",
     translationSystemPrompt: initial?.translationSystemPrompt ?? "",
-    compactionPrompt: initial?.compactionPrompt ?? "",
+    compactionPrompt: initial?.compactionPrompt || DEFAULT_MEMORY_PROMPT,
     continueMarker: initial?.continueMarker ?? DEFAULT_CONTINUE_MARKER,
     leadingUserMarker: initial?.leadingUserMarker ?? DEFAULT_LEADING_USER_MARKER,
     promptOrder: initial?.promptOrder ?? DEFAULT_NARRATOR_PROMPT_ORDER,

@@ -8,16 +8,27 @@ export const MAX_STORIES_PAGE_SIZE = 50;
 /** Сервер обрезает название истории до этой длины (не 400). Премиза не обрезается. */
 export const MAX_STORY_TITLE_LENGTH = 100;
 
-/** Длина одного пересказа (compact) в словах: сервер приводит compactWords к этим границам. */
-export const COMPACT_WORDS_MIN = 50;
-export const COMPACT_WORDS_MAX = 800;
-
-/**
- * «Пол» сжатия в токенах: нижняя граница и потолок как доля лимита контекста пресета. Сервер
- * клампит compactFloorTokens так же, как слайдер в webapp, — значения должны совпадать.
- */
-export const COMPACT_FLOOR_MIN = 1000;
-export const COMPACT_FLOOR_MAX_SHARE = 0.9;
+export const MEMORY_LIMIT = 4000;
+export const MEMORY_PORTION = { min: 2000, max: 20000, step: 1000, initial: 10000 } as const;
+export interface StoryMemory {
+  memory: string;
+  pinned: string;
+}
+export interface MemoryVersion extends StoryMemory {
+  id: number;
+  createdAt: string;
+  source: "author" | "model";
+  tokens: number;
+  coveredThrough: number | null;
+}
+export interface MemoryState {
+  pointId: number;
+  versions: MemoryVersion[];
+}
+export interface MemoryEdit extends StoryMemory {
+  pointId: number;
+  versionId: number | null;
+}
 
 /** beat — бит рассказчика; continue — «Дальше» (маркер); directive — режиссёрская директива. */
 export const STORY_MESSAGE_KINDS = ["beat", "continue", "directive"] as const;
@@ -86,7 +97,7 @@ export interface StoryTreeNode {
   kind: StoryMessageKind;
   content: string;
   isOnActivePath: boolean;
-  /** Сообщение попало в диапазон какого-то пересказа — свёрнуто в summary (компонент compact). */
+  /** Сообщение покрыто долгосрочной памятью активной ветки. */
   isCompacted: boolean;
   createdAt: string;
 }
@@ -103,35 +114,27 @@ export interface StorySettings {
   /** Сжатие истории (compact). */
   compactEnabled: boolean;
   compactAutoEnabled: boolean;
-  /** Целевой «пол» в токенах (0 = не задано → дефолт на сервере). */
-  compactFloorTokens: number;
-  compactWords: number;
+  compactPortion: number;
   /** Кнопка «откат к этому биту» в тулбаре сообщения (на всех битах ИИ, кроме последнего). */
   quickRollbackEnabled: boolean;
   /** Кнопка редактирования текста бита в тулбаре сообщения (правка на месте, без перегенерации). */
   editEnabled: boolean;
 }
 
-/** Пересказ сжатых сообщений активной ветки (для списка в настройках). */
-export interface StoryCompaction {
-  id: number;
-  seq: number;
-  summary: string;
-  coveredCount: number;
-  coveredTokens: number;
-}
-
-/** Почему сжатие недоступно: нет лимита контекста, лимит мал, компонент `compact` выключен в шаблоне. */
-export type CompactUnavailableReason = "unlimited" | "too_small" | "template_off";
+export type CompactUnavailableReason = "template_off";
 
 /** Статистика истории (токены) для экрана настроек — зеркало ChatStats без impersonate-вариантов. */
 export interface StoryStats {
   tokensTotal: number;
   tokensActiveBranch: number;
   tokensPrompt: number;
+  tokensLive: number;
+  tokensMemory: number;
+  responseReserve: number;
+  compactReady: boolean;
   /** Лимит контекста из пресета; null — безграничный или не задан. */
   contextLimit: number | null;
-  /** Доступно ли сжатие (есть лимит, достаточно большой, и компонент `compact` включён в шаблоне). */
+  /** Доступно ли ручное сжатие в этом шаблоне. */
   compactAvailable: boolean;
   /** Причина недоступности; null — доступно. */
   compactReason: CompactUnavailableReason | null;
@@ -165,6 +168,8 @@ export interface UpdateStoryRequest {
 /** Тело POST .../advance: непустая директива — режиссёрский ход, пусто/нет — «Дальше». */
 export interface AdvanceStoryRequest {
   directive?: string;
+  pointId?: number;
+  requestId?: string;
 }
 
 /** Тело POST .../messages/:msgId/edit — правка текста бита на месте (без генерации). */
@@ -176,10 +181,4 @@ export interface EditStoryBeatRequest {
 export interface EditStoryBeatResponse {
   content: string;
   translations: Record<string, string> | null;
-}
-
-/** Ответ POST .../compact: сколько пересказов создано + обновлённый список активной ветки. */
-export interface CompactStoryResponse {
-  created: number;
-  compactions: StoryCompaction[];
 }

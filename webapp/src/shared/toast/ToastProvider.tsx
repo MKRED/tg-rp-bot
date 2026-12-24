@@ -18,7 +18,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     const type = opts.type ?? "success";
     notifications.clean();
     notifications.show({
+      id: opts.id,
       message: opts.message,
+      closeButtonProps: { "aria-label": "Закрыть уведомление" },
       color: type === "error" ? "red" : type === "info" ? "accent" : "teal",
       icon: type === "error" ? <X size={16} /> : type === "info" ? <Hourglass size={16} /> : <Check size={16} />,
       autoClose: opts.duration ?? DEFAULT_DURATION_MS,
@@ -26,7 +28,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  const value = useMemo(() => ({ showToast }), [showToast]);
+  const value = useMemo(() => ({ showToast, hideToast: notifications.hide }), [showToast]);
 
   return (
     <ToastContext.Provider value={value}>

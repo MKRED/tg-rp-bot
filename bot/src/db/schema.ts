@@ -622,9 +622,9 @@ export const narratorTemplates = pgTable("narrator_templates", {
   postHistoryInstruction: text("post_history_instruction").notNull().default(""),
   // Системный промпт ИИ-перевода (для шторы перевода черновика в narrator; зеркало пресета).
   translationSystemPrompt: text("translation_system_prompt").notNull().default(""),
-  // Инструкция сжатия истории (compact): summarization-промпт с плейсхолдером {{words}}.
-  // Пусто → фолбэк DEFAULT_COMPACTION_PROMPT.
-  compactionPrompt: text("compaction_prompt").notNull().default(""),
+  // Прежний промпт для пересказов оставляем только для сохранности данных.
+  legacyCompactionPrompt: text("compaction_prompt").notNull().default(""),
+  compactionPrompt: text("memory_prompt").notNull().default(""),
   // Маркер-триггер «продолжай» (см. CONTINUE_MARKER) — обязателен к заполнению в форме; дефолт
   // колонки = текущий встроенный маркер, чтобы существующие шаблоны не поменяли поведение.
   continueMarker: text("continue_marker").notNull().default("Continue the story."),
@@ -704,6 +704,10 @@ export type NewStoryChat = typeof storyChats.$inferInsert;
  * директива (user, эфемерная). Эфемерные user-узлы нейтрализуются при сборке контекста (кроме живого).
  */
 export const storyMessages = pgTable("story_messages", {
+  // У хода это снимок генерации, у бита — состояние для новых продолжений.
+  memoryVersionId: bigint("memory_version_id", { mode: "number" }),
+  memoryEnabled: boolean("memory_enabled"),
+  requestId: uuid("request_id").unique(),
   id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
   storyChatId: bigint("story_chat_id", { mode: "number" })
     .notNull()
@@ -723,6 +727,19 @@ export const storyMessages = pgTable("story_messages", {
 
 export type StoryMessage = typeof storyMessages.$inferSelect;
 export type NewStoryMessage = typeof storyMessages.$inferInsert;
+
+export const storyMemory = pgTable("story_memory_versions", {
+  id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+  storyChatId: bigint("story_chat_id", { mode: "number" }).notNull().references(() => storyChats.id, { onDelete: "cascade" }),
+  pointId: bigint("point_id", { mode: "number" }).notNull().references(() => storyMessages.id, { onDelete: "cascade" }),
+  previousId: bigint("previous_id", { mode: "number" }).references((): AnyPgColumn => storyMemory.id, { onDelete: "set null" }),
+  coveredThrough: bigint("covered_through", { mode: "number" }).references(() => storyMessages.id, { onDelete: "cascade" }),
+  source: text("source").$type<"author" | "model">().notNull(),
+  memory: text("memory").notNull(),
+  pinned: text("pinned").notNull(),
+  requestId: uuid("request_id").unique(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("story_memory_story_idx").on(t.storyChatId)]);
 
 /**
  * Настройки перевода истории (Narrator) — зеркало chatSettings под story_chats.
@@ -746,12 +763,12 @@ export const storySettings = pgTable("story_settings", {
   // Метод перевода закэшированных сообщений — зеркало chatSettings.translateMethod.
   translateMethod: text("translate_method").$type<PromptTranslateEngine>().notNull().default("google"),
   // Сжатие истории (compact). compactEnabled — мастер-тумблер чата (вместе с компонентом compact
-  // шаблона гейтит и создание, и применение пересказов). compactAutoEnabled — авто-триггер по лимиту.
-  // compactFloorTokens — целевой «пол» в токенах (0 = не задано → round(contextSize*0.7) на использовании).
-  // compactWords — рекомендованное число слов пересказа (плейсхолдер {{words}}).
+  // шаблона разрешает обновление и применение памяти). compactAutoEnabled — авто-триггер по лимиту.
+  // compactFloorTokens и compactWords сохраняются только для совместимости со старой схемой.
   compactEnabled: boolean("compact_enabled").notNull().default(false),
   compactAutoEnabled: boolean("compact_auto_enabled").notNull().default(false),
   compactFloorTokens: integer("compact_floor_tokens").notNull().default(0),
+  compactPortion: integer("compact_portion").notNull().default(10000),
   compactWords: integer("compact_words").notNull().default(200),
   // Быстрый откат: кнопка в тулбаре под каждым битом (кроме последнего), переносящая курсор
   // истории на этот бит — короткий путь к тому же, что делает клик по узлу в графе веток.
@@ -769,11 +786,9 @@ export type StorySettings = typeof storySettings.$inferSelect;
 export type NewStorySettings = typeof storySettings.$inferInsert;
 
 /**
- * Сжатые пересказы narrator-истории (compact). Один ряд = пересказ диапазона активного пути,
+ * Архив пересказов до миграции 0059. Сборка запросов его игнорирует. Один ряд = пересказ диапазона активного пути,
  * привязанного к id сообщений-якорей (fromAnchorId эксклюзивно/null = от корня; toAnchorId инклюзивно).
- * Якоря намеренно НЕ FK (зеркало storyChats.activeMessageId) — инвалидцию при удалении сообщений
- * делаем вручную (invalidateCompactionsByRemovedIds). Пересказы сцеплены в префикс по seq; применяются
- * к ветке, только если оба якоря лежат на её активном пути. summary зашифрован per-user (как content).
+ * Тексты архива остаются зашифрованы ключом владельца.
  */
 export const storyCompactions = pgTable("story_compactions", {
   id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),

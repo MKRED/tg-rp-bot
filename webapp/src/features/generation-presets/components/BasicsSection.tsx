@@ -1,10 +1,13 @@
+import { answerLimit, MAX_CONTEXT_SIZE, MIN_ANSWER, MIN_CONTEXT_SIZE } from "@tg-rp-bot/shared";
 import { Collapse, NumberInput, Switch, TextInput } from "@mantine/core";
 import { SettingsCard } from "../../../shared/components/SettingsCard";
 
 interface BasicsSectionProps {
   name: string;
+  validWindow: boolean;
+  validAnswer: boolean;
   contextUnlimited: boolean;
-  /** Пустая строка — поле очищено (на submit уйдёт null). */
+  /** Пустая строка — незаполненное поле. */
   contextSize: string | number;
   maxTokens: string | number;
   streaming: boolean;
@@ -19,7 +22,6 @@ interface BasicsSectionProps {
 const tokenInputProps = {
   allowDecimal: false,
   allowNegative: false,
-  min: 1,
   thousandSeparator: " ",
   hideControls: true,
   inputMode: "numeric",
@@ -28,6 +30,8 @@ const tokenInputProps = {
 /** Карточка «Основное»: название, лимиты токенов (контекст/ответ), стриминг. */
 export function BasicsSection({
   name,
+  validWindow,
+  validAnswer,
   contextUnlimited,
   contextSize,
   maxTokens,
@@ -38,6 +42,9 @@ export function BasicsSection({
   onMaxTokens,
   onStreaming,
 }: BasicsSectionProps) {
+  const fmt = (n: number) => n.toLocaleString("ru-RU");
+  const context = validWindow && !contextUnlimited ? Number(contextSize) : null;
+  const range = `От ${fmt(MIN_ANSWER)} до ${fmt(answerLimit(context))} токенов`;
   return (
     <SettingsCard title="Основное">
       <TextInput
@@ -62,8 +69,18 @@ export function BasicsSection({
           <NumberInput
             pt="md"
             label="Размер контекста, токенов"
-            description="Сколько токенов истории удерживать в запросе."
-            placeholder="Например, 8 192"
+            withAsterisk
+            description="Общее окно для запроса и ответа."
+            min={MIN_CONTEXT_SIZE}
+            max={MAX_CONTEXT_SIZE}
+            clampBehavior="none"
+            error={
+              !validWindow &&
+              (Number(contextSize) > MAX_CONTEXT_SIZE
+                ? `Максимум ${fmt(MAX_CONTEXT_SIZE)} токенов`
+                : `Минимум ${fmt(MIN_CONTEXT_SIZE)} токенов`)
+            }
+            placeholder="Например, 80 000"
             value={contextSize}
             onChange={onContextSize}
             {...tokenInputProps}
@@ -71,8 +88,17 @@ export function BasicsSection({
         </Collapse>
       </div>
       <NumberInput
-        label="Максимальная длина ответа, токенов"
-        description="Верхняя граница длины ответа модели."
+        label="Лимит ответа, токенов"
+        min={1}
+        withAsterisk
+        description={
+          validAnswer && context
+            ? `${range}. На вход останется ${fmt(context - Number(maxTokens))}.`
+            : validAnswer
+              ? range
+              : "Этот объём резервируется под ответ."
+        }
+        error={!validAnswer && range}
         placeholder="Например, 1 024"
         value={maxTokens}
         onChange={onMaxTokens}

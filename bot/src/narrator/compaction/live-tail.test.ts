@@ -1,27 +1,11 @@
-import type { StoryMessage } from "@tg-rp-bot/shared";
-import { describe, expect, it } from "vitest";
-import type { CompactionRow } from "./compactions.repository.js";
-import { splitByCompactions } from "./live-tail.js";
-
-const msg = (id: number) => ({ id }) as StoryMessage;
-const path = [1, 2, 3, 4, 5].map(msg);
-const comp = (id: number, fromAnchorId: number | null, toAnchorId: number) =>
-  ({ id, seq: id, fromAnchorId, toAnchorId, summary: `s${id}`, coveredCount: 0, coveredTokens: 0, createdAt: "" }) as CompactionRow;
-
-describe("splitByCompactions", () => {
-  it("без пересказов — весь путь живой", () => {
-    expect(splitByCompactions(path, [])).toEqual({ chain: [], liveTail: path });
-  });
-
-  it("цепочка из двух — хвост после последнего якоря", () => {
-    const { chain, liveTail } = splitByCompactions(path, [comp(1, null, 2), comp(2, 2, 3)]);
-    expect(chain.map((c) => c.id)).toEqual([1, 2]);
-    expect(liveTail.map((m) => m.id)).toEqual([4, 5]);
-  });
-
-  it("пересказ другой ветки (якорь не на пути) — не применяется", () => {
-    const { chain, liveTail } = splitByCompactions(path, [comp(1, null, 2), comp(2, 2, 99)]);
-    expect(chain.map((c) => c.id)).toEqual([1]);
-    expect(liveTail.map((m) => m.id)).toEqual([3, 4, 5]);
-  });
+import type { MemoryVersion, StoryMessage } from "@tg-rp-bot/shared";
+import { expect, it } from "vitest";
+import { liveTail } from "./live-tail.js";
+const path = [1, 3, 8].map((id) => ({ id, kind: "beat" }) as StoryMessage);
+const memory = (coveredThrough: number | null) => ({ coveredThrough }) as MemoryVersion;
+it("пустая память и предыстория оставляют исходную ветку", () => {
+  expect(liveTail(path, null)).toEqual(path);
+  expect(liveTail(path, memory(null))).toEqual(path);
 });
+it("возвращает только оригиналы после границы", () => expect(liveTail(path, memory(3))).toEqual(path.slice(2)));
+it("чужая ветка не может скрыть историю", () => expect(() => liveTail(path, memory(2))).toThrow());

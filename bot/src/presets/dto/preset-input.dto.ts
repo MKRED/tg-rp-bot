@@ -1,7 +1,28 @@
 import { applyDecorators } from "@nestjs/common";
-import { REASONING_EFFORTS, type PresetInput, type ReasoningEffort, type SamplingKey } from "@tg-rp-bot/shared";
+import {
+  MAX_CONTEXT_SIZE,
+  MIN_CONTEXT_SIZE,
+  MIN_ANSWER,
+  answerLimit,
+  REASONING_EFFORTS,
+  type PresetInput,
+  type ReasoningEffort,
+  type SamplingKey,
+} from "@tg-rp-bot/shared";
 import { Transform } from "class-transformer";
-import { IsBoolean, IsIn, IsInt, IsNotEmpty, IsNumber, IsOptional, IsString, Max, Min } from "class-validator";
+import {
+  ValidateBy,
+  ValidateIf,
+  IsBoolean,
+  IsIn,
+  IsInt,
+  IsNotEmpty,
+  IsNumber,
+  IsOptional,
+  IsString,
+  Max,
+  Min,
+} from "class-validator";
 import { SAMPLING_RANGES } from "../presets.constants.js";
 
 /** Флаг: только литерал true включает его, любое другое значение (или отсутствие) — false, не ошибка. */
@@ -10,12 +31,6 @@ function IsFlag(): PropertyDecorator {
     Transform(({ value }: { value: unknown }) => value === true),
     IsBoolean(),
   );
-}
-
-/** Лимит токенов: null/отсутствие — без лимита, иначе целое ≥ 1. */
-function IsTokenLimit(key: string): PropertyDecorator {
-  const message = `${key} must be a positive integer or null`;
-  return applyDecorators(IsOptional(), IsInt({ message }), Min(1, { message }));
 }
 
 /** Параметр сэмплинга: null/отсутствие — не передавать, иначе число в диапазоне SAMPLING_RANGES. */
@@ -51,11 +66,26 @@ export class PresetInputDto implements PresetInput {
   @IsFlag()
   contextUnlimited = false;
 
-  @IsTokenLimit("contextSize")
+  @ValidateIf((o: PresetInput) => !o.contextUnlimited || o.contextSize != null)
+  @IsInt()
+  @Min(MIN_CONTEXT_SIZE)
+  @Max(MAX_CONTEXT_SIZE, { message: `Максимальный размер контекста — ${MAX_CONTEXT_SIZE.toLocaleString("ru-RU")} токенов` })
   contextSize: number | null = null;
 
-  @IsTokenLimit("maxTokens")
-  maxTokens: number | null = null;
+  @ValidateBy({
+    name: "answerBudget",
+    validator: {
+      validate(value, args) {
+        const p = args!.object as PresetInput;
+        return Number.isInteger(value) && value >= MIN_ANSWER && value <= answerLimit(p.contextUnlimited ? null : p.contextSize);
+      },
+      defaultMessage(args) {
+        const p = args!.object as PresetInput;
+        return `Длина ответа должна быть целым числом от ${MIN_ANSWER} до ${answerLimit(p.contextUnlimited ? null : p.contextSize)}`;
+      },
+    },
+  })
+  maxTokens!: number;
 
   @IsFlag()
   streaming = false;

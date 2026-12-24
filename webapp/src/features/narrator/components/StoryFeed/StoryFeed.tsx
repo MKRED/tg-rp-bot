@@ -11,7 +11,6 @@ import { MOTION_TRANSITION } from "../../../../shared/theme/motion";
 import type { StoryLoadError } from "../../hooks/useStory";
 import { followsContinue } from "../../lib/storyMessages";
 import type { StoryMessage } from "../../types/story";
-import { DirectiveChip } from "../StoryMessageItem/DirectiveChip";
 import { BeatDivider } from "./BeatDivider";
 import { StreamingBeat } from "./StreamingBeat";
 import styles from "./StoryFeed.module.css";
@@ -29,12 +28,8 @@ interface StoryFeedProps {
   /** Ошибка первой загрузки; null — история загружена. */
   error: StoryLoadError | null;
   onRetry: () => void;
-  /** До подтверждения хода — текст директивы или пустая строка для «Дальше». Иначе null. */
-  pendingDirective: string | null;
   /** Текст генерируемого бита; null — генерации нет. */
   streamingText: string | null;
-  /** Фаза фонового статуса перед битом (compacting — авто-сжатие). */
-  statusPhase: string | null;
   renderMessage: (message: StoryMessage) => ReactNode;
 }
 
@@ -49,7 +44,7 @@ const STAGGER_MAX_S = 0.3;
  * бит после них отделён орнаментом.
  */
 export const StoryFeed = forwardRef<StoryFeedHandle, StoryFeedProps>(function StoryFeed(
-  { storyId, messages, loading, error, onRetry, pendingDirective, streamingText, statusPhase, renderMessage },
+  { storyId, messages, loading, error, onRetry, streamingText, renderMessage },
   ref,
 ) {
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -149,7 +144,6 @@ export const StoryFeed = forwardRef<StoryFeedHandle, StoryFeedProps>(function St
             </motion.div>
           );
         })}
-        {pendingDirective && <DirectiveChip text={pendingDirective} />}
         {/* Без exit-анимации: потоковый бит исчезает в том же коммите, где в ленту влит готовый
             (resync в useStoryGeneration), — кросс-фейд одинакового текста давал мелькание. */}
         {streamingText !== null && (
@@ -159,8 +153,8 @@ export const StoryFeed = forwardRef<StoryFeedHandle, StoryFeedProps>(function St
             animate={{ opacity: 1, y: 0 }}
             transition={MOTION_TRANSITION}
           >
-            {(pendingDirective === "" || followsContinue(messages, messages.length)) && <BeatDivider />}
-            <StreamingBeat text={streamingText} compacting={statusPhase === "compacting"} />
+            {followsContinue(messages, messages.length) && <BeatDivider />}
+            <StreamingBeat text={streamingText} />
           </motion.div>
         )}
       </div>

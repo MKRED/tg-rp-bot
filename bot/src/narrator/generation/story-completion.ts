@@ -1,4 +1,5 @@
-import type { StoryDetail, StorySettings } from "@tg-rp-bot/shared";
+import { DEFAULT_ANSWER } from "@tg-rp-bot/shared";
+import type { MemoryVersion, StoryDetail, StorySettings } from "@tg-rp-bot/shared";
 import type { GenerationPreset, NarratorTemplate, StoryPromptOrderItem } from "../../db/schema.js";
 import type { PromptEntry } from "../../knowledge-books/entries/entries-prompt.repository.js";
 import type { ChatMessage } from "../../llm/types.js";
@@ -12,20 +13,15 @@ import {
   resolveNarratorMarkers,
 } from "../../prompt/storyPromptBuilder/index.js";
 import { normalizeStoryPromptOrder } from "../../prompt/storyPromptOrder.js";
-import type { CompactionRow } from "../compaction/compactions.repository.js";
-import { splitByCompactions } from "../compaction/live-tail.js";
+import { liveTail } from "../compaction/live-tail.js";
 
-/**
- * История + всё, из чего собирается запрос к LLM. template — источник промптов, preset — сэмплинг и
- * окно контекста; отсутствие любого не валит генерацию (дефолтный шаблон / без лимита).
- * compactions — все пересказы истории (валидную цепочку активного пути выбирает сборщик).
- */
 export type StoryContext = {
   story: StoryDetail;
   template: NarratorTemplate | null;
   preset: GenerationPreset | null;
   settings: StorySettings;
-  compactions: CompactionRow[];
+  memory: MemoryVersion | null;
+  replayEnabled?: boolean;
   entries: PromptEntry[];
 };
 
@@ -57,8 +53,7 @@ export function selectLorebook(entries: PromptEntry[], pathContents: string[]): 
 }
 
 /**
- * Запрос к LLM для narrator-генерации из текущего состояния истории. Курсор истории на момент
- * загрузки контекста должен стоять на живом user-ходе (триггере). trim:false — история целиком
+ * Запрос к LLM для narrator-генерации из текущего состояния истории. Последний ход может быть черновиком. trim:false — история целиком
  * (статистика/сжатие считают «желаемый» объём); compactComponentEnabled — для гейтов сжатия.
  */
 export function buildStoryCompletion(
@@ -67,36 +62,35 @@ export function buildStoryCompletion(
 ): { msgs: ChatMessage[]; samplingOpts: SamplingOptions; compactComponentEnabled: boolean } {
   const { story, template, preset, settings } = ctx;
   const promptOrder = storyPromptOrder(template);
-  const compactEnabled = compactComponentOn(promptOrder);
   const { continueMarker, leadingUserMarker } = resolveNarratorMarkers(template);
-
-  // Пересказы подставляются, только если включены и компонент шаблона, и сжатие в настройках истории;
-  // иначе history — весь активный путь.
-  let compactSummaries: string[] = [];
-  let history = story.messages;
-  if (compactEnabled && settings.compactEnabled && story.activeMessageId != null) {
-    const { chain, liveTail } = splitByCompactions(story.messages, ctx.compactions);
-    compactSummaries = chain.map((c) => c.summary);
-    history = liveTail;
-  }
-
+  const compactEnabled = ctx.replayEnabled ?? (compactComponentOn(promptOrder) && settings.compactEnabled);
+  const memory = compactEnabled ? ctx.memory : null;
+  const history = liveTail(story.messages, memory);
   const msgs = buildStoryMessages({
     systemPrompt: template?.systemPrompt.trim() ? template.systemPrompt : DEFAULT_NARRATOR_TEMPLATE,
     auxiliarySystemPrompt: template?.auxiliarySystemPrompt ?? "",
     postHistoryInstruction: template?.postHistoryInstruction ?? "",
     premise: story.premise,
-    lorebook: selectLorebook(ctx.entries, story.messages.map((m) => m.content)),
-    compactSummaries,
-    promptOrder,
+    lorebook: selectLorebook(
+      ctx.entries,
+      story.messages.map((m) => m.content),
+    ),
+    memory,
+    promptOrder:
+      ctx.replayEnabled === true ? promptOrder.map((i) => (i.id === "compact" ? { ...i, enabled: true } : i)) : promptOrder,
     mergeSystemPrompts: template?.mergeSystemPrompts ?? false,
     history,
     continueMarker,
     leadingUserMarker,
     contextUnlimited: preset?.contextUnlimited,
     contextSize: preset?.contextSize,
-    maxTokens: preset?.maxTokens,
+    maxTokens: preset?.maxTokens ?? DEFAULT_ANSWER,
     trim: opts.trim,
     onTrim: opts.onTrim,
   });
-  return { msgs, samplingOpts: preset ? presetToCompletionOptions(preset) : {}, compactComponentEnabled: compactEnabled };
+  return {
+    msgs,
+    samplingOpts: preset ? presetToCompletionOptions({ ...preset, maxTokens: preset.maxTokens ?? DEFAULT_ANSWER }) : {},
+    compactComponentEnabled: compactEnabled,
+  };
 }

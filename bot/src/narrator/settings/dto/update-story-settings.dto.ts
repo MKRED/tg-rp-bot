@@ -1,8 +1,7 @@
 import {
   AUTO_TRANSLATE_SCOPES,
   type AutoTranslateScope,
-  COMPACT_WORDS_MAX,
-  COMPACT_WORDS_MIN,
+  MEMORY_PORTION,
   PROMPT_TRANSLATE_ENGINES,
   type PromptTranslateEngine,
   type StorySettings,
@@ -10,18 +9,15 @@ import {
   type TranslateScope,
 } from "@tg-rp-bot/shared";
 import { Transform } from "class-transformer";
-import { IsOptional } from "class-validator";
+import { IsOptional, IsInt, Min, Max, IsDivisibleBy, ValidateIf } from "class-validator";
 
 /** Значение из допустимого набора или undefined. */
-const oneOf = (allowed: readonly unknown[]) => ({ value }: { value: unknown }) => (allowed.includes(value) ? value : undefined);
+const oneOf =
+  (allowed: readonly unknown[]) =>
+  ({ value }: { value: unknown }) =>
+    allowed.includes(value) ? value : undefined;
 const bool = ({ value }: { value: unknown }) => (typeof value === "boolean" ? value : undefined);
-const finiteInt = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? Math.round(value) : undefined);
 
-/**
- * Тело PUT /api/stories/:id/settings — снисходительный патч, как у настроек чата: невалидное поле
- * молча игнорируется (undefined), а не даёт 400. compactWords клампится здесь; compactFloorTokens —
- * в сервисе: его границы зависят от окна контекста пресета истории.
- */
 export class UpdateStorySettingsDto implements Partial<StorySettings> {
   @Transform(bool)
   @IsOptional()
@@ -51,17 +47,12 @@ export class UpdateStorySettingsDto implements Partial<StorySettings> {
   @IsOptional()
   compactAutoEnabled?: boolean;
 
-  /** Сырое целое; кламп по окну контекста пресета — в сервисе. */
-  @Transform(({ value }) => finiteInt(value))
-  @IsOptional()
-  compactFloorTokens?: number;
-
-  @Transform(({ value }) => {
-    const n = finiteInt(value);
-    return n === undefined ? undefined : Math.max(COMPACT_WORDS_MIN, Math.min(n, COMPACT_WORDS_MAX));
-  })
-  @IsOptional()
-  compactWords?: number;
+  @ValidateIf((_, value) => value !== undefined)
+  @IsInt()
+  @Min(MEMORY_PORTION.min)
+  @Max(MEMORY_PORTION.max)
+  @IsDivisibleBy(MEMORY_PORTION.step)
+  compactPortion?: number;
 
   @Transform(bool)
   @IsOptional()

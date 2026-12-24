@@ -1,35 +1,53 @@
-import { Controller, Delete, Get, HttpCode, Param, ParseIntPipe, Post } from "@nestjs/common";
+import { Body, Controller, Get, HttpCode, Param, ParseIntPipe, Post, Put } from "@nestjs/common";
+import { IsInt, IsOptional, IsString, IsUUID, ValidateIf } from "class-validator";
 import { CurrentUser } from "../../auth/current-user.decorator.js";
+import { StoryContextService } from "../story-context.service.js";
+import { memoryTokens } from "./compactions.repository.js";
 import { CompactionsService } from "./compactions.service.js";
 import { StoryCompactionService } from "./story-compaction.service.js";
 
-/** Сжатие истории: ручной проход (POST /compact) и пересказы активной ветки (список, удаление). */
+class MemoryTextDto {
+  @IsString() memory!: string;
+  @IsString() pinned!: string;
+}
+class EditMemoryDto extends MemoryTextDto {
+  @IsInt() pointId!: number;
+  @ValidateIf((_, v) => v !== null) @IsInt() versionId!: number | null;
+}
+class CompactDto {
+  @IsOptional() @IsInt() pointId?: number;
+  @ValidateIf((_, v) => v != null) @IsInt() versionId?: number | null;
+  @IsOptional() @IsUUID() requestId?: string;
+}
+
 @Controller("stories/:id")
 export class CompactionsController {
   constructor(
-    private readonly compactions: CompactionsService,
+    private readonly versions: CompactionsService,
     private readonly compaction: StoryCompactionService,
+    private readonly access: StoryContextService,
   ) {}
 
-  /** Один проход сжатия; ответ — число созданных пересказов и обновлённый список. */
   @Post("compact")
   @HttpCode(200)
-  async compact(@CurrentUser() userId: string, @Param("id", ParseIntPipe) storyId: number) {
-    const created = await this.compaction.compact(userId, storyId);
-    return { created, compactions: await this.compactions.listActive(userId, storyId) };
+  compact(@CurrentUser() userId: string, @Param("id", ParseIntPipe) id: number, @Body() input: CompactDto) {
+    return this.compaction.compact(userId, id, input.requestId, input.pointId, input.versionId);
   }
 
-  @Get("compactions")
-  async list(@CurrentUser() userId: string, @Param("id", ParseIntPipe) storyId: number) {
-    return { compactions: await this.compactions.listActive(userId, storyId) };
+  @Get("memory")
+  list(@CurrentUser() userId: string, @Param("id", ParseIntPipe) id: number) {
+    return this.versions.listActive(userId, id);
   }
 
-  @Delete("compactions/:cid")
-  async remove(
-    @CurrentUser() userId: string,
-    @Param("id", ParseIntPipe) storyId: number,
-    @Param("cid", ParseIntPipe) compactionId: number,
-  ) {
-    return { compactions: await this.compactions.remove(userId, storyId, compactionId) };
+  @Post("memory/count")
+  @HttpCode(200)
+  async count(@CurrentUser() userId: string, @Param("id", ParseIntPipe) id: number, @Body() fields: MemoryTextDto) {
+    await this.access.requireRow(userId, id);
+    return { tokens: memoryTokens(fields) };
+  }
+
+  @Put("memory")
+  edit(@CurrentUser() userId: string, @Param("id", ParseIntPipe) id: number, @Body() input: EditMemoryDto) {
+    return this.versions.edit(userId, id, input);
   }
 }

@@ -1,17 +1,9 @@
-import type { StoryMessage } from "@tg-rp-bot/shared";
-import { selectValidChain } from "../../prompt/compactionPlan.js";
-import type { CompactionRow } from "./compactions.repository.js";
+import type { MemoryVersion, StoryMessage } from "@tg-rp-bot/shared";
 
-/**
- * Делит активный путь истории пересказами: валидная цепочка пересказов этого пути и живой хвост —
- * сообщения после последнего якоря (весь путь, если пересказов нет или якорь не на пути).
- */
-export function splitByCompactions(
-  messages: StoryMessage[],
-  compactions: CompactionRow[],
-): { chain: CompactionRow[]; liveTail: StoryMessage[] } {
-  const chain = selectValidChain(compactions, new Set(messages.map((m) => m.id)));
-  const lastAnchorId = chain.at(-1)?.toAnchorId;
-  const anchorIdx = lastAnchorId != null ? messages.findIndex((m) => m.id === lastAnchorId) : -1;
-  return { chain, liveTail: anchorIdx >= 0 ? messages.slice(anchorIdx + 1) : messages };
+/** Текст, заданный вручную до первой порции, ещё не покрывает ни одной сцены. */
+export function liveTail(messages: StoryMessage[], memory?: MemoryVersion | null) {
+  if (memory?.coveredThrough == null) return messages;
+  const index = messages.findIndex((m) => m.id === memory.coveredThrough && m.kind === "beat");
+  if (index < 0) throw new Error("Граница памяти отсутствует в активной ветке");
+  return messages.slice(index + 1);
 }

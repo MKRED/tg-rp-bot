@@ -1,3 +1,4 @@
+import { MEMORY_PORTION } from "@tg-rp-bot/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getStorySettings, updateStorySettings } from "../api/settings-api";
 import type { StorySettings } from "../types/story";
@@ -10,8 +11,7 @@ const DEFAULT_SETTINGS: StorySettings = {
   translateMethod: "google",
   compactEnabled: false,
   compactAutoEnabled: false,
-  compactFloorTokens: 0,
-  compactWords: 200,
+  compactPortion: MEMORY_PORTION.initial,
   quickRollbackEnabled: false,
   editEnabled: false,
 };

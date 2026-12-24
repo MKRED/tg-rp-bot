@@ -4,7 +4,7 @@ import { countTokens } from "../../utils/index.js";
 import { PER_MESSAGE_OVERHEAD } from "../budget.js";
 import {
   buildStoryMessages,
-  COMPACT_SUMMARY_HEADER,
+  MEMORY_HEADER,
   CONTINUE_MARKER,
   DEFAULT_NARRATOR_PROMPT_ORDER,
   LEADING_USER_MARKER,
@@ -14,11 +14,7 @@ import {
 } from "./storyPromptBuilder.js";
 
 let nextId = 1;
-function msg(
-  role: "user" | "assistant",
-  kind: "beat" | "continue" | "directive",
-  content: string,
-): StoryMessage {
+function msg(role: "user" | "assistant", kind: "beat" | "continue" | "directive", content: string): StoryMessage {
   const id = nextId++;
   return {
     id,
@@ -128,7 +124,10 @@ describe("buildStoryMessages — системные блоки", () => {
         history: sampleHistory(),
       }),
     );
-    const systemText = result.filter((m) => m.role === "system").map((m) => m.content).join("\n");
+    const systemText = result
+      .filter((m) => m.role === "system")
+      .map((m) => m.content)
+      .join("\n");
     expect(systemText).toContain("You are the narrator.");
     expect(systemText).toContain("Two friends on a road trip.");
     expect(systemText).toContain("Anna — brave driver.");
@@ -143,10 +142,11 @@ describe("buildStoryMessages — системные блоки", () => {
   });
 
   it("включает вспомогательный промпт, когда он задан", () => {
-    const result = buildStoryMessages(
-      baseOpts({ auxiliarySystemPrompt: "Keep beats short.", history: sampleHistory() }),
-    );
-    const systemText = result.filter((m) => m.role === "system").map((m) => m.content).join("\n");
+    const result = buildStoryMessages(baseOpts({ auxiliarySystemPrompt: "Keep beats short.", history: sampleHistory() }));
+    const systemText = result
+      .filter((m) => m.role === "system")
+      .map((m) => m.content)
+      .join("\n");
     expect(systemText).toContain("Keep beats short.");
   });
 });
@@ -244,44 +244,41 @@ describe("buildStoryMessages — порядок промптов", () => {
   });
 });
 
-describe("buildStoryMessages — компонент compact (пересказы)", () => {
-  it("эмитит блок «story so far» на позиции compact, когда пересказы есть", () => {
+describe("buildStoryMessages — компонент compact (память)", () => {
+  it("вставляет память и закрепления на позиции compact", () => {
     const result = buildStoryMessages(
       baseOpts({
-        compactSummaries: ["Recap one.", "Recap two."],
+        memory: { memory: "Mara found a key.", pinned: "Keep the secret." },
         history: sampleHistory(),
       }),
     );
-    const compactMsg = result.find((m) => m.content.startsWith(COMPACT_SUMMARY_HEADER));
+    const compactMsg = result.find((m) => m.content.startsWith(MEMORY_HEADER));
     expect(compactMsg?.role).toBe("system");
-    expect(compactMsg!.content).toContain("Recap one.");
-    expect(compactMsg!.content).toContain("Recap two.");
+    expect(compactMsg!.content).toContain("Mara found a key.");
+    expect(compactMsg!.content).toContain("Keep the secret.");
     // compact в дефолтном порядке стоит перед history (leading-user).
     const compactIdx = result.indexOf(compactMsg!);
     const leadingIdx = result.findIndex((m) => m.content === LEADING_USER_MARKER);
     expect(compactIdx).toBeLessThan(leadingIdx);
   });
 
-  it("пустые/отсутствующие compactSummaries → блок пропускается (число системных блоков не меняется)", () => {
-    const withEmpty = buildStoryMessages(baseOpts({ compactSummaries: [], history: sampleHistory() }));
+  it("пустые/отсутствующие поля памяти → блок пропускается (число системных блоков не меняется)", () => {
+    const withEmpty = buildStoryMessages(baseOpts({ memory: { memory: "", pinned: "" }, history: sampleHistory() }));
     const without = buildStoryMessages(baseOpts({ history: sampleHistory() }));
-    const countSystem = (r: ReturnType<typeof buildStoryMessages>) =>
-      r.filter((m) => m.role === "system").length;
+    const countSystem = (r: ReturnType<typeof buildStoryMessages>) => r.filter((m) => m.role === "system").length;
     expect(countSystem(withEmpty)).toBe(countSystem(without));
-    expect(withEmpty.some((m) => m.content.startsWith(COMPACT_SUMMARY_HEADER))).toBe(false);
+    expect(withEmpty.some((m) => m.content.startsWith(MEMORY_HEADER))).toBe(false);
   });
 
   it("compact учитывается в бюджете обрезки (его токены съедают историю сильнее)", () => {
     const onTrimNoCompact = vi.fn();
-    buildStoryMessages(
-      baseOpts({ history: sampleHistory(), contextSize: 80, maxTokens: 8, onTrim: onTrimNoCompact }),
-    );
+    buildStoryMessages(baseOpts({ history: sampleHistory(), contextSize: 80, maxTokens: 8, onTrim: onTrimNoCompact }));
     const onTrimWithCompact = vi.fn();
     buildStoryMessages(
       baseOpts({
         history: sampleHistory(),
         // Большой пересказ съедает фиксированный бюджет → истории отбрасывается больше.
-        compactSummaries: ["word ".repeat(40)],
+        memory: { memory: "word ".repeat(40), pinned: "" },
         contextSize: 80,
         maxTokens: 8,
         onTrim: onTrimWithCompact,
@@ -358,9 +355,7 @@ describe("buildStoryMessages — mergeSystemPrompts", () => {
   });
 
   it("mergeSystemPrompts не включён по умолчанию — сохраняет прежнее поведение", () => {
-    const result = buildStoryMessages(
-      baseOpts({ premise: "PREMISE_TEXT", history: sampleHistory() }),
-    );
+    const result = buildStoryMessages(baseOpts({ premise: "PREMISE_TEXT", history: sampleHistory() }));
     const systemMsgs = result.filter((m) => m.role === "system");
     expect(systemMsgs).toHaveLength(2);
   });
@@ -437,4 +432,20 @@ describe("buildStoryMessages — обрезка под контекст", () => 
     // Самый старый узел (openingBeat) не отброшен.
     expect(result.some((m) => m.content.includes("Once upon a time"))).toBe(true);
   });
+});
+
+it("обрезка учитывает блоки после истории, склейку и резерв ответа", () => {
+  const opts = baseOpts({
+    mergeSystemPrompts: true,
+    promptOrder: DEFAULT_NARRATOR_PROMPT_ORDER.map((i) => ({ ...i, enabled: true })),
+    postHistoryInstruction: " post".repeat(400),
+    history: [msg("assistant", "beat", " scene".repeat(400)), msg("user", "directive", "дальше")],
+    contextSize: 1000,
+    maxTokens: 256,
+  });
+  const result = buildStoryMessages(opts);
+  expect(result.some((m) => m.role === "assistant")).toBe(false);
+  expect(result.at(-1)?.content).toBe(opts.postHistoryInstruction);
+  expect(result.some((m) => m.content === wrapDirective("дальше"))).toBe(true);
+  expect(result.reduce((n, m) => n + countTokens(m.content) + PER_MESSAGE_OVERHEAD, 0)).toBeLessThanOrEqual(744);
 });

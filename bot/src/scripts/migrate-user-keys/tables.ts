@@ -39,6 +39,7 @@ export const TABLES: TableSpec[] = [
   viaChat("chat_settings", "chat_id"),
   viaStory("story_messages"),
   viaStory("story_compactions"),
+  viaStory("story_memory_versions"),
   viaStory("story_settings", "story_chat_id"),
   {
     table: "knowledge_book_entries",

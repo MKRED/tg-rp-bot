@@ -1,34 +1,28 @@
-import { Injectable, NotFoundException } from "@nestjs/common";
-import type { StoryCompaction } from "@tg-rp-bot/shared";
-import logger from "../../logger.js";
-import { StoriesRepository } from "../stories/stories.repository.js";
-import { STORY_NOT_FOUND, StoryContextService } from "../story-context.service.js";
-import { CompactionsRepository } from "./compactions.repository.js";
-import { splitByCompactions } from "./live-tail.js";
+import { Injectable } from "@nestjs/common";
+import type { MemoryEdit } from "@tg-rp-bot/shared";
+import { StoryContextService } from "../story-context.service.js";
+import { changed, CompactionsRepository } from "./compactions.repository.js";
+import { validateMemory } from "./memory-patch.js";
 
-/** Пересказы активной ветки истории: список для настроек и удаление каскадом вперёд. */
 @Injectable()
 export class CompactionsService {
   constructor(
-    private readonly compactions: CompactionsRepository,
-    private readonly stories: StoriesRepository,
+    private readonly repo: CompactionsRepository,
     private readonly access: StoryContextService,
   ) {}
 
-  /** Валидная цепочка пересказов активной ветки (без якорей — они внутренние). */
-  async listActive(userId: string, storyId: number): Promise<StoryCompaction[]> {
-    const story = await this.stories.findDetail(userId, storyId);
-    if (!story) throw new NotFoundException(STORY_NOT_FOUND);
-    if (story.activeMessageId == null) return [];
-    const { chain } = splitByCompactions(story.messages, await this.compactions.list(userId, storyId));
-    return chain.map(({ id, seq, summary, coveredCount, coveredTokens }) => ({ id, seq, summary, coveredCount, coveredTokens }));
+  async listActive(userId: string, storyId: number) {
+    const { activeMessageId } = await this.access.requireRow(userId, storyId);
+    if (!activeMessageId) throw changed();
+    return this.repo.history(userId, storyId, activeMessageId);
   }
 
-  /** Удаляет пересказ и все последующие; сжатые ими сообщения возвращаются в живую историю. */
-  async remove(userId: string, storyId: number, compactionId: number): Promise<StoryCompaction[]> {
-    await this.access.requireRow(userId, storyId);
-    if (!(await this.compactions.removeCascade(storyId, compactionId))) throw new NotFoundException("Compaction not found");
-    logger.info({ userId, storyId, compactionId }, "Story compaction deleted via API");
-    return this.listActive(userId, storyId);
+  async edit(userId: string, storyId: number, edit: MemoryEdit) {
+    const { activeMessageId } = await this.access.requireRow(userId, storyId);
+    if (activeMessageId !== edit.pointId) throw changed();
+    validateMemory(edit);
+    const { version } = await this.repo.current(userId, storyId, edit.pointId);
+    if ((version?.id ?? null) !== edit.versionId) throw changed();
+    return this.repo.save(userId, storyId, edit.pointId, edit.versionId, edit, version?.coveredThrough ?? null, "author");
   }
 }

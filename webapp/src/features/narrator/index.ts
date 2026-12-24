@@ -4,7 +4,6 @@ export { useStories } from "./hooks/useStories";
 export { useStory, type StoryLoadError } from "./hooks/useStory";
 export { useStorySettings } from "./hooks/useStorySettings";
 export { useStoryStats } from "./hooks/useStoryStats";
-export { useCompactions } from "./hooks/useCompactions";
 export { useStoryTranslation } from "./hooks/useStoryTranslation";
 export { useStoryGeneration } from "./hooks/useStoryGeneration";
 export { useStoryTree } from "./hooks/useStoryTree";
@@ -40,7 +39,6 @@ export {
 } from "./api/stories-api";
 export { getStorySettings, updateStorySettings } from "./api/settings-api";
 export { getStoryStats } from "./api/stats-api";
-export { compactStory, listCompactions, deleteCompaction } from "./api/compact-api";
 export { LANG_OPTIONS, SCOPE_OPTIONS, AUTO_SCOPE_OPTIONS } from "./lib/translate-options";
 export { storyTranslateFlags } from "./lib/storyMessages";
 export type {
@@ -52,6 +50,5 @@ export type {
   StoryCreateInput,
   StorySettings,
   StoryStats,
-  StoryCompaction,
   StoryAvatarRef,
 } from "./types/story";

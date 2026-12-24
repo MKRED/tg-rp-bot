@@ -1,3 +1,4 @@
+import { MemoryPromptField } from "./MemoryPromptField";
 import { Button, Stack, TextInput } from "@mantine/core";
 import { useState } from "react";
 import { DeleteButton } from "../../../../shared/components/DeleteButton";
@@ -73,13 +74,7 @@ export function TemplateForm({ initial, submitting, onSubmit, onDelete }: Templa
           value={draft.postHistoryInstruction}
           onChange={(v) => set("postHistoryInstruction", v)}
         />
-        <PromptEditorField
-          header="Промпт сжатия истории"
-          hint="Инструкция для сжатия старых сообщений в краткий пересказ (compact). Плейсхолдер {{words}} — рекомендованное число слов из настроек истории. Работает, только если в порядке промптов включён «Краткое содержание». Пусто → встроенный дефолт."
-          placeholder="Напр.: Сожми события в связный пересказ примерно на {{words}} слов; сохрани факты, имена и нерешённые линии."
-          value={draft.compactionPrompt}
-          onChange={(v) => set("compactionPrompt", v)}
-        />
+        <MemoryPromptField value={draft.compactionPrompt} onChange={(value) => set("compactionPrompt", value)} />
       </SettingsCard>
 
       <TranslationCard draft={draft} set={set} />

@@ -21,7 +21,7 @@ export interface PresetInput extends Record<SamplingKey, number | null> {
   model: string | null;
   contextUnlimited: boolean;
   contextSize: number | null;
-  maxTokens: number | null;
+  maxTokens: number;
   streaming: boolean;
   requestReasoning: boolean;
   reasoningEffort: ReasoningEffort | null;
@@ -61,3 +61,13 @@ export function modelSupportsImages(model: string | null): boolean {
 
 // Мягкий лимит: webapp блокирует UI заранее, сервер проверяет последней линией защиты.
 export const MAX_PRESETS_PER_USER = 50;
+
+export const MIN_CONTEXT_SIZE = 15_000;
+export const MAX_CONTEXT_SIZE = 10_000_000;
+export const MIN_ANSWER = 256;
+export const DEFAULT_ANSWER = 2048;
+export const MAX_ANSWER = 16384;
+
+export function answerLimit(context: number | null): number {
+  return context == null ? MAX_ANSWER : Math.min(MAX_ANSWER, Math.floor(context / 4));
+}

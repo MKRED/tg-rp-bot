@@ -1,41 +1,30 @@
-import { Injectable } from "@nestjs/common";
-import { and, asc, eq, gte, inArray, or, sql } from "drizzle-orm";
+import { ConflictException, Injectable } from "@nestjs/common";
+import type { MemoryState, MemoryVersion, StoryMemory } from "@tg-rp-bot/shared";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { DatabaseService } from "../../database/database.service.js";
 import { schema } from "../../db/index.js";
-import logger from "../../logger.js";
-import { decryptField, encryptField } from "../../utils/index.js";
-import type { CompactionAnchors } from "./compacted-ids.js";
+import { countTokens, decryptField, encryptField } from "../../utils/index.js";
 import { UserKeysService } from "../../user-keys/user-keys.service.js";
+import type { CompactionAnchors } from "./compacted-ids.js";
 
-/** Пересказ сжатого диапазона (summary расшифрован). Якоря — внутренние, в webapp не уходят. */
-export type CompactionRow = CompactionAnchors & {
-  id: number;
-  seq: number;
-  summary: string;
-  coveredCount: number;
-  coveredTokens: number;
-  createdAt: string;
-};
+const { storyMessages: messages, storyMemory: versions, storyChats: stories } = schema;
+type Row = typeof versions.$inferSelect;
+export const memoryTokens = ({ memory, pinned }: StoryMemory) => countTokens(memory) + countTokens(pinned);
+export const changed = () => new ConflictException("История или память изменилась. Обновите данные.");
 
-export type NewCompaction = Omit<CompactionRow, "id" | "createdAt">;
-
-function mapRow(row: typeof schema.storyCompactions.$inferSelect, key: Buffer): CompactionRow {
+function decode(row: Row, key: Buffer): MemoryVersion {
+  const fields = { memory: decryptField(row.memory, key), pinned: decryptField(row.pinned, key) };
   return {
+    ...fields,
     id: row.id,
-    seq: row.seq,
-    fromAnchorId: row.fromAnchorId,
-    toAnchorId: row.toAnchorId,
-    summary: decryptField(row.summary, key),
-    coveredCount: row.coveredCount,
-    coveredTokens: row.coveredTokens,
     createdAt: row.createdAt.toISOString(),
+    source: row.source,
+    coveredThrough: row.coveredThrough,
+    tokens: memoryTokens(fields),
   };
 }
 
-/**
- * Пересказы истории (story_compactions) — цепочка по seq; summary зашифрован per-user.
- * Принадлежность истории проверяет вызывающий сервис.
- */
+/** Версия привязана к конкретному узлу. Изменение общего предка не затрагивает готовые продолжения. */
 @Injectable()
 export class CompactionsRepository {
   constructor(
@@ -43,97 +32,99 @@ export class CompactionsRepository {
     private readonly keys: UserKeysService,
   ) {}
 
-  /** Все пересказы истории по порядку seq. */
-  async list(userId: string, storyId: number): Promise<CompactionRow[]> {
-    const key = await this.keys.forUser(userId);
+  async current(userId: string, storyId: number, pointId: number) {
+    const [row] = await this.database.db
+      .select({ version: versions, enabled: messages.memoryEnabled })
+      .from(messages)
+      .leftJoin(versions, and(eq(versions.id, messages.memoryVersionId), eq(versions.storyChatId, storyId)))
+      .where(and(eq(messages.id, pointId), eq(messages.storyChatId, storyId)));
+    if (!row) throw changed();
+    return { version: row.version ? decode(row.version, await this.keys.forUser(userId)) : null, enabled: row.enabled };
+  }
+
+  async history(userId: string, storyId: number, pointId: number): Promise<MemoryState> {
+    // Только предшественники этой версии. Другие продолжения в список не попадают.
+    const lineage = sql`(WITH RECURSIVE chain AS (
+      SELECT v.id,v.previous_id FROM story_memory_versions v JOIN story_messages m ON m.memory_version_id=v.id
+      WHERE m.id=${pointId} AND m.story_chat_id=${storyId} AND v.story_chat_id=${storyId}
+      UNION ALL
+      SELECT v.id,v.previous_id FROM story_memory_versions v JOIN chain c ON c.previous_id=v.id
+      WHERE v.story_chat_id=${storyId}
+    ) SELECT id FROM chain)`;
     const rows = await this.database.db
       .select()
-      .from(schema.storyCompactions)
-      .where(eq(schema.storyCompactions.storyChatId, storyId))
-      .orderBy(asc(schema.storyCompactions.seq));
-    return rows.map((r) => mapRow(r, key));
-  }
-
-  /** Якоря пересказов без расшифровки summary — для подсветки сжатых сообщений на графе. */
-  anchors(storyId: number): Promise<CompactionAnchors[]> {
-    return this.database.db
-      .select({ fromAnchorId: schema.storyCompactions.fromAnchorId, toAnchorId: schema.storyCompactions.toAnchorId })
-      .from(schema.storyCompactions)
-      .where(eq(schema.storyCompactions.storyChatId, storyId));
-  }
-
-  /** Следующий seq истории (max(seq)+1; пусто — 0). */
-  async nextSeq(storyId: number): Promise<number> {
-    const rows = await this.database.db
-      .select({ maxSeq: sql<number | null>`max(${schema.storyCompactions.seq})` })
-      .from(schema.storyCompactions)
-      .where(eq(schema.storyCompactions.storyChatId, storyId));
-    const maxSeq = rows[0]?.maxSeq;
-    return maxSeq == null ? 0 : maxSeq + 1;
-  }
-
-  /** Вставляет пересказ (summary шифруется per-user). */
-  async insert(userId: string, storyId: number, input: NewCompaction): Promise<CompactionRow> {
-    const t0 = Date.now();
+      .from(versions)
+      .where(inArray(versions.id, lineage))
+      .orderBy(sql`${versions.id} desc`);
     const key = await this.keys.forUser(userId);
+    return { pointId, versions: rows.map((row) => decode(row, key)) };
+  }
+
+  async anchors(storyId: number): Promise<CompactionAnchors[]> {
     const [row] = await this.database.db
-      .insert(schema.storyCompactions)
-      .values({ storyChatId: storyId, ...input, summary: encryptField(input.summary, key) })
-      .returning();
-    logger.info({ durationMs: Date.now() - t0, userId, storyId, seq: input.seq, toAnchorId: input.toAnchorId }, "Story compaction inserted");
-    return mapRow(row!, key);
+      .select({
+        to: versions.coveredThrough,
+        enabled: schema.storySettings.compactEnabled,
+        order: schema.narratorTemplates.promptOrder,
+      })
+      .from(stories)
+      .innerJoin(messages, eq(messages.id, stories.activeMessageId))
+      .innerJoin(versions, and(eq(versions.id, messages.memoryVersionId), eq(versions.storyChatId, storyId)))
+      .innerJoin(schema.narratorTemplates, eq(schema.narratorTemplates.id, stories.templateId))
+      .innerJoin(schema.storySettings, eq(schema.storySettings.storyChatId, stories.id))
+      .where(eq(stories.id, storyId));
+    return row?.enabled && !row.order.some((item) => item.id === "compact" && !item.enabled) && row.to != null
+      ? [{ fromAnchorId: null, toAnchorId: row.to }]
+      : [];
   }
 
-  /**
-   * Удаляет пересказ и все последующие в цепочке (seq ≥ его): префикс остаётся непрерывным, а
-   * сообщения удалённых пересказов возвращаются в живую историю. false — пересказа нет в истории.
-   */
-  async removeCascade(storyId: number, compactionId: number): Promise<boolean> {
-    const t0 = Date.now();
-    const rows = await this.database.db
-      .select({ seq: schema.storyCompactions.seq })
-      .from(schema.storyCompactions)
-      .where(and(eq(schema.storyCompactions.id, compactionId), eq(schema.storyCompactions.storyChatId, storyId)));
-    const seq = rows[0]?.seq;
-    if (seq == null) return false;
-    const deleted = await this.removeFromSeq(storyId, seq);
-    logger.info({ durationMs: Date.now() - t0, storyId, fromSeq: seq, deletedCount: deleted }, "Story compactions deleted (cascade)");
-    return true;
+  async checkRequest(storyId: number, requestId?: string) {
+    if (!requestId) return;
+    const rows = await this.database.db.execute(sql`
+      SELECT 1 FROM story_memory_versions WHERE story_chat_id=${storyId} AND request_id=${requestId}
+      UNION ALL SELECT 1 FROM story_messages WHERE story_chat_id=${storyId} AND request_id=${requestId}`);
+    if (rows.length) throw new ConflictException("Этот запрос уже выполнен. Обновите историю.");
   }
 
-  /**
-   * Инвалидация при удалении сообщений: якорь (from/to) пересказа попал в удалённые id — удаляем его
-   * и все последующие (seq ≥ минимального затронутого), чтобы цепочка не повисла над удалённым.
-   *
-   * MVP-упрощение: seq глобален по истории, поэтому каскад может задеть пересказ соседней ветки. Это
-   * самовосстанавливается (ветка пересожмётся при нужде); точную инвалидацию по поддереву не строим.
-   */
-  async invalidateByRemovedIds(storyId: number, removedIds: Set<number>): Promise<void> {
-    if (removedIds.size === 0) return;
-    const t0 = Date.now();
-    const ids = [...removedIds];
-    const affected = await this.database.db
-      .select({ seq: schema.storyCompactions.seq })
-      .from(schema.storyCompactions)
-      .where(
-        and(
-          eq(schema.storyCompactions.storyChatId, storyId),
-          or(inArray(schema.storyCompactions.fromAnchorId, ids), inArray(schema.storyCompactions.toAnchorId, ids)),
-        ),
-      )
-      .orderBy(asc(schema.storyCompactions.seq))
-      .limit(1);
-    const minSeq = affected[0]?.seq;
-    if (minSeq == null) return;
-    const deleted = await this.removeFromSeq(storyId, minSeq);
-    logger.info({ durationMs: Date.now() - t0, storyId, fromSeq: minSeq, deletedCount: deleted }, "Story compactions invalidated by message deletion");
-  }
-
-  private async removeFromSeq(storyId: number, seq: number): Promise<number> {
-    const deleted = await this.database.db
-      .delete(schema.storyCompactions)
-      .where(and(eq(schema.storyCompactions.storyChatId, storyId), gte(schema.storyCompactions.seq, seq)))
-      .returning({ id: schema.storyCompactions.id });
-    return deleted.length;
+  async save(
+    userId: string,
+    storyId: number,
+    pointId: number,
+    previousId: number | null,
+    fields: StoryMemory,
+    coveredThrough: number | null,
+    source: Row["source"],
+    requestId?: string,
+  ): Promise<MemoryVersion> {
+    const key = await this.keys.forUser(userId);
+    return this.database.db.transaction(async (tx) => {
+      const [story] = await tx
+        .select({ cursor: stories.activeMessageId })
+        .from(stories)
+        .where(and(eq(stories.id, storyId), eq(stories.userId, userId)))
+        .for("update");
+      if (story?.cursor !== pointId) throw changed();
+      const [point] = await tx
+        .select()
+        .from(messages)
+        .where(and(eq(messages.storyChatId, storyId), eq(messages.id, pointId)))
+        .for("update");
+      if (point?.kind !== "beat" || point.memoryVersionId !== previousId) throw changed();
+      const [row] = await tx
+        .insert(versions)
+        .values({
+          storyChatId: storyId,
+          pointId,
+          previousId,
+          coveredThrough,
+          source,
+          requestId,
+          memory: encryptField(fields.memory, key),
+          pinned: encryptField(fields.pinned, key),
+        })
+        .returning();
+      await tx.update(messages).set({ memoryVersionId: row!.id }).where(eq(messages.id, pointId));
+      return decode(row!, key);
+    });
   }
 }

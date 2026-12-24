@@ -6,38 +6,34 @@ import { describe, expect, it, vi } from "vitest";
 import { StoryFeed } from "./StoryFeed";
 
 /** Первый кадр генерации, до получения текста ответа. */
-function waitingFeed(pendingDirective: string | null) {
+function waitingFeed(kind: "continue" | "directive" | null) {
   const feed = createElement(StoryFeed, {
     storyId: 1,
-    messages: [],
+    messages: kind ? [{ id: 2, kind } as never] : [],
     loading: false,
     error: null,
     onRetry: vi.fn(),
-    pendingDirective,
-    streamingText: "",
-    statusPhase: null,
-    renderMessage: vi.fn(),
+    streamingText: kind ? "" : null,
+    renderMessage: () => "Открой письмо",
   });
-  return renderToStaticMarkup(
-    createElement(MantineProvider, { env: "test", children: createElement(MemoryRouter, null, feed) }),
-  );
+  return renderToStaticMarkup(createElement(MantineProvider, { env: "test", children: createElement(MemoryRouter, null, feed) }));
 }
 
-describe("StoryFeed до подтверждения хода", () => {
-  it("сразу показывает директиву перед индикатором ответа, пока перевод ещё недоступен", () => {
-    const html = waitingFeed("Открой письмо");
-    expect(html).toMatch(/Открой письмо[\s\S]*Рассказчик пишет/);
-    expect(html).not.toContain("Перевести директиву");
+describe("StoryFeed", () => {
+  it("проверка и сжатие не создают признаков отправленного хода", () => {
+    const html = waitingFeed(null);
+    expect(html).not.toContain("Рассказчик пишет");
+    expect(html).not.toContain("Открой письмо");
     expect(html).not.toContain("✦ ✦ ✦");
   });
-
-  it("показывает разделитель и индикатор сразу после «Дальше», без чипа", () => {
-    const html = waitingFeed("");
-    expect(html).toMatch(/✦ ✦ ✦[\s\S]*Рассказчик пишет/);
-    expect(html).not.toContain("lucide-clapperboard");
+  it("подтверждённая директива показывается один раз", () => {
+    const html = waitingFeed("directive");
+    expect(html.match(/Открой письмо/g)).toHaveLength(1);
+    expect(html).toContain("Рассказчик пишет");
   });
-
-  it("без нового хода не добавляет разделитель перед индикатором", () => {
-    expect(waitingFeed(null)).not.toContain("✦ ✦ ✦");
+  it("подтверждённое «Дальше» скрыто и отделяет сцену", () => {
+    const html = waitingFeed("continue");
+    expect(html).toMatch(/✦ ✦ ✦[\s\S]*Рассказчик пишет/);
+    expect(html).not.toContain("Открой письмо");
   });
 });

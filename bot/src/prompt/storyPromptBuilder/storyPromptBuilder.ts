@@ -4,7 +4,7 @@ import type { ChatMessage } from "../../llm/types.js";
 import { countTokens } from "../../utils/index.js";
 import { DEFAULT_OUTPUT_RESERVE, PER_MESSAGE_OVERHEAD, trimHistoryToBudget } from "../budget.js";
 import {
-  COMPACT_SUMMARY_HEADER,
+  MEMORY_HEADER,
   CONTINUE_MARKER,
   DEFAULT_NARRATOR_PROMPT_ORDER,
   LEADING_USER_MARKER,
@@ -14,10 +14,8 @@ import { storyHistoryContent } from "./historyContent.js";
 
 // Реэкспорт публичной поверхности билдера для потребителей (storyHandlers/narrator-templates).
 export {
-  COMPACT_SUMMARY_HEADER,
-  COMPACTION_CONTEXT_HEADER,
+  MEMORY_HEADER,
   CONTINUE_MARKER,
-  DEFAULT_COMPACTION_PROMPT,
   DEFAULT_NARRATOR_PROMPT_ORDER,
   DEFAULT_NARRATOR_TEMPLATE,
   LEADING_USER_MARKER,
@@ -26,10 +24,7 @@ export type { StoryPromptOptions } from "./storyPromptBuilder.types.js";
 export { storyHistoryContent, wrapDirective } from "./historyContent.js";
 
 /** Текст non-history компонента запроса (с обёрткой, если нужна) или null, если он пуст. */
-function componentText(
-  opts: StoryPromptOptions,
-  id: Exclude<StoryPromptComponentId, "history">,
-): string | null {
+function componentText(opts: StoryPromptOptions, id: Exclude<StoryPromptComponentId, "history">): string | null {
   switch (id) {
     case "system":
       return opts.systemPrompt.trim() ? opts.systemPrompt : null;
@@ -40,9 +35,10 @@ function componentText(
     case "auxiliary":
       return opts.auxiliarySystemPrompt.trim() ? opts.auxiliarySystemPrompt : null;
     case "compact": {
-      // Сжатые пересказы активной ветки одним блоком (хронологически). Пусто → компонент пропускается.
-      const summaries = opts.compactSummaries ?? [];
-      return summaries.length > 0 ? `${COMPACT_SUMMARY_HEADER}\n\n${summaries.join("\n\n")}` : null;
+      // Одна версия памяти и необязательные закрепления.
+      const memory = opts.memory;
+      const blocks = [memory?.memory, memory?.pinned && "Pinned by the author:\n" + memory.pinned].filter(Boolean);
+      return blocks.length ? `${MEMORY_HEADER}\n\n${blocks.join("\n\n")}` : null;
     }
     case "postHistory":
       return opts.postHistoryInstruction.trim() ? opts.postHistoryInstruction : null;
@@ -75,9 +71,10 @@ function resolveHistory(opts: StoryPromptOptions, fixedSystemTokens: number): St
  * видеть ОДИН и тот же маркер, иначе бюджет сжатия разъедется с фактическим промптом. Фолбэк —
  * защитный кейс (шаблон истории не резолвился); форма шаблона уже не допускает пустых значений.
  */
-export function resolveNarratorMarkers(
-  template: { continueMarker: string; leadingUserMarker: string } | null | undefined,
-): { continueMarker: string; leadingUserMarker: string } {
+export function resolveNarratorMarkers(template: { continueMarker: string; leadingUserMarker: string } | null | undefined): {
+  continueMarker: string;
+  leadingUserMarker: string;
+} {
   return {
     continueMarker: template?.continueMarker.trim() || CONTINUE_MARKER,
     leadingUserMarker: template?.leadingUserMarker.trim() || LEADING_USER_MARKER,
@@ -107,8 +104,8 @@ export function buildStoryMessages(opts: StoryPromptOptions): ChatMessage[] {
   const beforeTexts = beforeItems
     // slice() выше гарантирует, что "history" сюда не попадёт, но TS видит только StoryPromptComponentId —
     // явный фильтр по id сужает тип для componentText().
-    .filter((i): i is StoryPromptOrderItem & { id: Exclude<StoryPromptComponentId, "history"> } =>
-      i.enabled && i.id !== "history",
+    .filter(
+      (i): i is StoryPromptOrderItem & { id: Exclude<StoryPromptComponentId, "history"> } => i.enabled && i.id !== "history",
     )
     .map((i) => ({ id: i.id, text: componentText(opts, i.id) }))
     .filter((x): x is { id: Exclude<StoryPromptComponentId, "history">; text: string } => x.text != null);
@@ -123,18 +120,19 @@ export function buildStoryMessages(opts: StoryPromptOptions): ChatMessage[] {
     : beforeTexts.map(({ text }) => text);
 
   // Стоимость фиксированных (non-history) частей — их урезать нельзя, вычитаем из бюджета истории.
-  const fixedSystemTokens = preHistoryMessages.reduce(
+  const postHistoryMessages = afterItems.flatMap((item) => {
+    if (!item.enabled || item.id === "history") return [];
+    const text = componentText(opts, item.id);
+    return text ? [text] : [];
+  });
+  const fixedSystemTokens = [...preHistoryMessages, ...postHistoryMessages].reduce(
     (sum, text) => sum + countTokens(text) + PER_MESSAGE_OVERHEAD,
     0,
   );
 
   // trim:false (экран статистики) — берём историю целиком, без урезания под бюджет контекста.
   const trim = opts.trim ?? true;
-  const history = historyEnabled
-    ? trim
-      ? resolveHistory(opts, fixedSystemTokens)
-      : opts.history
-    : [];
+  const history = historyEnabled ? (trim ? resolveHistory(opts, fixedSystemTokens) : opts.history) : [];
   const lastIndex = history.length - 1;
 
   const result: ChatMessage[] = preHistoryMessages.map((text) => ({ role: "system", content: text }));
@@ -151,11 +149,7 @@ export function buildStoryMessages(opts: StoryPromptOptions): ChatMessage[] {
   }
 
   // Компоненты ПОСЛЕ history (напр. postHistory) склейка не затрагивает — идут как обычно.
-  for (const item of afterItems) {
-    if (!item.enabled || item.id === "history") continue;
-    const text = componentText(opts, item.id);
-    if (text) result.push({ role: "system", content: text });
-  }
+  for (const text of postHistoryMessages) result.push({ role: "system", content: text });
 
   return result;
 }

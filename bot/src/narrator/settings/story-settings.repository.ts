@@ -1,3 +1,4 @@
+import { MEMORY_PORTION } from "@tg-rp-bot/shared";
 import { Injectable } from "@nestjs/common";
 import type { StorySettings } from "@tg-rp-bot/shared";
 import { eq } from "drizzle-orm";
@@ -14,8 +15,7 @@ const DEFAULT_SETTINGS: StorySettings = {
   translateMethod: "google",
   compactEnabled: false,
   compactAutoEnabled: false,
-  compactFloorTokens: 0,
-  compactWords: 200,
+  compactPortion: MEMORY_PORTION.initial,
   quickRollbackEnabled: false,
   editEnabled: false,
 };
@@ -38,8 +38,7 @@ export class StorySettingsRepository {
       translateMethod: r.translateMethod,
       compactEnabled: r.compactEnabled,
       compactAutoEnabled: r.compactAutoEnabled,
-      compactFloorTokens: r.compactFloorTokens,
-      compactWords: r.compactWords,
+      compactPortion: r.compactPortion,
       quickRollbackEnabled: r.quickRollbackEnabled,
       editEnabled: r.editEnabled,
     };

@@ -14,13 +14,21 @@ export class StoryGenerationController {
 
   @Sse("advance", POST)
   @HttpCode(200)
-  advance(@CurrentUser() userId: string, @Param("id", ParseIntPipe) storyId: number, @Body() { directive }: AdvanceStoryDto) {
-    return this.generation.advance(userId, storyId, directive);
+  advance(
+    @CurrentUser() userId: string,
+    @Param("id", ParseIntPipe) storyId: number,
+    @Body() { directive, requestId, pointId }: AdvanceStoryDto,
+  ) {
+    return this.generation.advance(userId, storyId, directive, requestId, pointId);
   }
 
   @Sse("messages/:msgId/regenerate", POST)
   @HttpCode(200)
-  regenerate(@CurrentUser() userId: string, @Param("id", ParseIntPipe) storyId: number, @Param("msgId", ParseIntPipe) msgId: number) {
+  regenerate(
+    @CurrentUser() userId: string,
+    @Param("id", ParseIntPipe) storyId: number,
+    @Param("msgId", ParseIntPipe) msgId: number,
+  ) {
     return this.generation.regenerate(userId, storyId, msgId);
   }
 }

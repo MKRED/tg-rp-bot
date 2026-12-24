@@ -1,6 +1,8 @@
 import type { PatchHunk } from "./parse.js";
 
-export type ApplyHunksResult = { ok: true; text: string } | { ok: false; error: string };
+export type ApplyHunksResult =
+  | { ok: true; text: string }
+  | { ok: false; error: string; index: number; reason: "missing_context" | "not_found" | "ambiguous" };
 
 /** Начало фрагмента для сообщения об ошибке — модели хватает, чтобы понять, о каком ханке речь. */
 function excerpt(text: string): string {
@@ -22,10 +24,15 @@ function countOccurrences(text: string, fragment: string): number {
  */
 export function applyHunks(text: string, hunks: PatchHunk[]): ApplyHunksResult {
   let current = text.replace(/\r\n?/g, "\n");
-  for (const hunk of hunks) {
+  for (const [index, hunk] of hunks.entries()) {
     if (hunk.old === "") {
       if (current.trim() !== "") {
-        return { ok: false, error: "a hunk has only \"+\" lines — add context lines to show where to insert, or rewrite the block with edit_block" };
+        return {
+          ok: false,
+          index,
+          reason: "missing_context",
+          error: "a hunk has only \"+\" lines — add context lines to show where to insert, or rewrite the block with edit_block",
+        };
       }
       current = hunk.new;
       continue;
@@ -33,17 +40,29 @@ export function applyHunks(text: string, hunks: PatchHunk[]): ApplyHunksResult {
     let found = countOccurrences(current, hunk.old);
     let from = hunk.old;
     let to = hunk.new;
-    if (found === 0 && hunk.old.trim() !== hunk.old) {
+    // Пустую строку indexOf находит даже за концом текста. Искать её в цикле нельзя.
+    const trimmed = hunk.old.trim();
+    if (found === 0 && trimmed.length > 0 && trimmed !== hunk.old) {
       // Лишние пробелы или переводы строк по краям фрагмента — частая неточность, текст при этом верный.
-      from = hunk.old.trim();
+      from = trimmed;
       to = hunk.new.trim();
       found = countOccurrences(current, from);
     }
     if (found === 0) {
-      return { ok: false, error: `fragment not found: "${excerpt(hunk.old)}" — copy the "-" and context lines exactly from the current text (call get_card to see it)` };
+      return {
+        ok: false,
+        index,
+        reason: "not_found",
+        error: `fragment not found: "${excerpt(hunk.old)}" — copy the "-" and context lines exactly from the current text (call get_card to see it)`,
+      };
     }
     if (found > 1) {
-      return { ok: false, error: `fragment "${excerpt(hunk.old)}" occurs ${found} times — add context lines to pick one` };
+      return {
+        ok: false,
+        index,
+        reason: "ambiguous",
+        error: `fragment "${excerpt(hunk.old)}" occurs ${found} times — add context lines to pick one`,
+      };
     }
     current = current.replace(from, () => to);
   }

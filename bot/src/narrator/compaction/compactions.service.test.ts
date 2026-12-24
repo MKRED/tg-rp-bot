@@ -1,51 +1,33 @@
-import type { HttpException } from "@nestjs/common";
-import { describe, expect, it, vi } from "vitest";
-
-vi.mock("../../logger.js", () => ({ default: { warn: vi.fn(), error: vi.fn(), info: vi.fn(), debug: vi.fn() } }));
-vi.mock("../../db/index.js", () => ({ db: {}, schema: {} }));
-
-const { CompactionsService } = await import("./compactions.service.js");
-type A = ConstructorParameters<typeof CompactionsService>;
-
-const comp = (id: number, fromAnchorId: number | null, toAnchorId: number) => ({
-  id,
-  seq: id,
-  fromAnchorId,
-  toAnchorId,
-  summary: `s${id}`,
-  coveredCount: 2,
-  coveredTokens: 20,
-  createdAt: "",
-});
-const story = { id: 5, activeMessageId: 3, messages: [{ id: 1 }, { id: 2 }, { id: 3 }] };
-
+import { expect, it, vi } from "vitest";
+import { CompactionsService } from "./compactions.service.js";
+import { validateMemory } from "./memory-patch.js";
+const edit = { memory: "Saved", pinned: "Fixed", versionId: 4, pointId: 90 };
 function setup() {
-  const compactions = { list: vi.fn().mockResolvedValue([comp(1, null, 2), comp(2, 2, 99)]), removeCascade: vi.fn().mockResolvedValue(true) };
-  const stories = { findDetail: vi.fn().mockResolvedValue(story) };
-  const access = { requireRow: vi.fn().mockResolvedValue({ id: 5 }) };
-  const service = new CompactionsService(compactions as unknown as A[0], stories as unknown as A[1], access as unknown as A[2]);
-  return { service, compactions, stories };
+  const repo = { current: vi.fn(async () => ({ version: { id: 4, coveredThrough: 60 } })), save: vi.fn(), history: vi.fn() };
+  const access = { requireRow: vi.fn(async () => ({ activeMessageId: 90 })) };
+  return { repo, access, service: new CompactionsService(repo as never, access as never) };
 }
-
-const message = async (p: Promise<unknown>) => ((await p.catch((e: unknown) => e)) as HttpException).message;
-
-describe("CompactionsService", () => {
-  it("список — только цепочка активной ветки, без якорей", async () => {
-    const { service } = setup();
-    expect(await service.listActive(1, 5)).toEqual([{ id: 1, seq: 1, summary: "s1", coveredCount: 2, coveredTokens: 20 }]);
-  });
-
-  it("история без курсора — пусто; чужая — 404", async () => {
-    const { service, stories } = setup();
-    stories.findDetail.mockResolvedValueOnce({ ...story, activeMessageId: null });
-    expect(await service.listActive(1, 5)).toEqual([]);
-    stories.findDetail.mockResolvedValueOnce(undefined);
-    expect(await message(service.listActive(1, 5))).toBe("Story not found");
-  });
-
-  it("удаление чужого/несуществующего пересказа — 404 Compaction not found", async () => {
-    const { service, compactions } = setup();
-    compactions.removeCascade.mockResolvedValueOnce(false);
-    expect(await message(service.remove(1, 5, 7))).toBe("Compaction not found");
-  });
+it("редактирование сохраняет границу и предшественника", async () => {
+  const { repo, service } = setup();
+  await service.edit("user", 1, edit);
+  expect(repo.save).toHaveBeenCalledWith("user", 1, 90, 4, edit, 60, "author");
+});
+it.each([{ versionId: null }, { pointId: 25 }, { memory: " text".repeat(4000) }])(
+  "при конфликте или переполнении ничего не пишем",
+  async (over) => {
+    const { repo, service } = setup();
+    await expect(service.edit("u", 1, { ...edit, ...over })).rejects.toThrow();
+    expect(repo.save).not.toHaveBeenCalled();
+  },
+);
+it("список версий только после проверки владельца", async () => {
+  const { repo, access, service } = setup();
+  access.requireRow.mockRejectedValueOnce(new Error("чужая история"));
+  await expect(service.listActive("u", 1)).rejects.toThrow();
+  expect(repo.history).not.toHaveBeenCalled();
+});
+it.each([3999, 4000, 4001])("общий бюджет %i", (tokens) => {
+  const check = () => validateMemory({ memory: " word".repeat(tokens - 600), pinned: " pin".repeat(600) });
+  if (tokens > 4000) expect(check).toThrow();
+  else expect(check()).toBe(tokens);
 });

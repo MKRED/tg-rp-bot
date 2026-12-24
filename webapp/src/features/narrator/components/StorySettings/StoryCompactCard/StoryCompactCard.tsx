@@ -1,155 +1,176 @@
-import { Button, Collapse, Loader, Stack, Switch, Text } from "@mantine/core";
+import { Box, Button, Group, Loader, Switch, Text } from "@mantine/core";
 import {
-  COMPACT_FLOOR_MAX_SHARE,
-  COMPACT_FLOOR_MIN as FLOOR_MIN,
-  COMPACT_WORDS_MAX as WORDS_MAX,
-  COMPACT_WORDS_MIN as WORDS_MIN,
+  MEMORY_LIMIT,
+  MEMORY_PORTION,
+  type MemoryState,
+  type StoryMessage,
+  type StorySettings,
+  type StoryStats,
 } from "@tg-rp-bot/shared";
-import { Shrink } from "lucide-react";
+import { BookOpen, Shrink } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { SettingsCard } from "../../../../../shared/components/SettingsCard";
-import { confirmAction } from "../../../../../shared/telegram/confirm";
 import { useToast } from "../../../../../shared/toast";
-import { useCompactions } from "../../../hooks/useCompactions";
-import type { StorySettings, StoryStats } from "../../../types/story";
-import { CompactionItem } from "./CompactionItem";
+import { memoryApi } from "../../../api/compact-api";
+import { MemoryEditor, coverage } from "./MemoryEditor";
 import { ValueSlider } from "./ValueSlider";
-import styles from "./StoryCompactCard.module.css";
 
-/** Почему сжатие недоступно. */
-const REASON_TEXT: Record<NonNullable<StoryStats["compactReason"]>, string> = {
-  unlimited: "Недоступно при безграничном контексте пресета",
-  too_small: "Слишком маленькое контекстное окно пресета",
-  template_off: "Включите компонент «Краткое содержание» в порядке промптов шаблона",
-};
-
-const fmt = (n: number) => n.toLocaleString("ru-RU");
-
-interface StoryCompactCardProps {
+const fmt = (v: number) => v.toLocaleString("ru-RU");
+interface Props {
   storyId: number;
+  messages: StoryMessage[];
   settings: StorySettings;
-  onUpdate: (patch: Partial<StorySettings>) => Promise<void> | void;
   stats: StoryStats;
-  /** Перезагрузить статистику после сжатия/удаления (заполнение контекста меняется). */
+  onUpdate: (patch: Partial<StorySettings>) => Promise<void> | void;
   onChanged: () => void;
 }
 
-/**
- * Сжатие истории: старые сообщения сворачиваются в краткие пересказы и освобождают контекст. Главный
- * тумблер, под ним — авто-сжатие, до скольки токенов сжимать, объём пересказа, ручное сжатие и список
- * пересказов. Недоступно без лимита контекста, при слишком малом лимите или выключенном компоненте
- * сжатия в шаблоне — тогда тумблер выключен, а под ним причина.
- */
-export function StoryCompactCard({ storyId, settings, onUpdate, stats, onChanged }: StoryCompactCardProps) {
+export function StoryCompactCard({ storyId, messages, settings, stats, onUpdate, onChanged }: Props) {
   const { showToast } = useToast();
-  const { compactions, loading, busy, compact, remove } = useCompactions(storyId);
-
-  const available = stats.compactAvailable;
-  const limit = stats.contextLimit ?? 0;
-  const floorMax = Math.max(FLOOR_MIN, Math.round(limit * COMPACT_FLOOR_MAX_SHARE));
-  // 0 в настройках — «по умолчанию»: 70% лимита.
-  const floor = settings.compactFloorTokens > 0 ? settings.compactFloorTokens : Math.round(limit * 0.7);
-
-  const handleCompact = async () => {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [attempt, retry] = useState(0);
+  const [state, setState] = useState<MemoryState | null>();
+  const current = state?.versions[0];
+  const beats = useMemo(() => new Map(messages.filter((m) => m.kind === "beat").map((m, i) => [m.id, i + 1])), [messages]);
+  const enabled = settings.compactEnabled && stats.compactAvailable;
+  const portion = settings.compactPortion;
+  const count = useCallback((draft: Parameters<typeof memoryApi.count>[1]) => memoryApi.count(storyId, draft), [storyId]);
+  useEffect(() => {
+    if (!enabled) return;
+    let active = true;
+    setState(undefined);
+    memoryApi
+      .load(storyId)
+      .then((data) => {
+        if (active) setState(data);
+      })
+      .catch(() => {
+        if (active) setState(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [storyId, enabled, attempt]);
+  const compact = async () => {
+    if (!state) return;
+    setBusy(true);
     try {
-      const created = await compact();
+      await memoryApi.compact(storyId, state.pointId, current?.id ?? null);
+      retry((v) => v + 1);
       onChanged();
-      showToast(
-        created > 0
-          ? { type: "success", message: `Создано пересказов: ${created}` }
-          : { message: "Историю ещё не нужно сжимать" },
-      );
-    } catch (err) {
-      console.error("Failed to compact story", err);
-      showToast({ type: "error", message: err instanceof Error ? err.message : "Не удалось сжать историю" });
+      showToast({ type: "success", message: "Память обновлена" });
+    } catch (e) {
+      showToast({ type: "error", message: e instanceof Error ? e.message : "Не удалось сжать историю" });
+    } finally {
+      setBusy(false);
     }
   };
-
-  const handleRemove = async (id: number) => {
-    const ok = await confirmAction("Удалить этот и все последующие пересказы?", {
-      title: "Удаление пересказа",
-      confirmText: "Удалить",
-    });
-    if (!ok) return;
+  const update = async (patch: Partial<StorySettings>) => {
+    setBusy(true);
     try {
-      await remove(id);
-      onChanged();
-    } catch (err) {
-      console.error("Failed to delete compaction", err);
-      showToast({ type: "error", message: "Не удалось удалить пересказ" });
+      await onUpdate(patch);
+    } finally {
+      setBusy(false);
     }
   };
-
   return (
     <SettingsCard title="Сжатие истории">
-      {/* Тумблер и раскрывающиеся поля — в одном блоке: свёрнутый Collapse не получает отступ Stack. */}
-      <div>
-        <Switch
-          label="Сжатие истории"
-          description="Старые сообщения сворачиваются в краткий пересказ и освобождают контекст"
-          checked={settings.compactEnabled}
-          disabled={!available}
-          onChange={(e) => onUpdate({ compactEnabled: e.currentTarget.checked })}
-        />
-        {!available && stats.compactReason && (
-          <Text size="sm" c="dimmed" mt="xs">
-            {REASON_TEXT[stats.compactReason]}
-          </Text>
-        )}
-        <Collapse expanded={available && settings.compactEnabled}>
-          <Stack gap="lg" pt="md">
-            <Switch
-              label="Авто-сжатие"
-              description="Сжимать автоматически при приближении к лимиту контекста"
-              checked={settings.compactAutoEnabled}
-              onChange={(e) => onUpdate({ compactAutoEnabled: e.currentTarget.checked })}
-            />
-            <ValueSlider
-              label="Сжимать до"
-              hint={`При сжатии остаётся примерно столько токенов живой истории (лимит — ${fmt(limit)})`}
-              format={(v) => `${fmt(v)} ток.`}
-              min={FLOOR_MIN}
-              max={floorMax}
-              step={500}
-              value={Math.max(FLOOR_MIN, Math.min(floor, floorMax))}
-              onCommit={(v) => onUpdate({ compactFloorTokens: v })}
-            />
-            <ValueSlider
-              label="Слов в пересказе"
-              hint="Рекомендуемый объём каждого пересказа (плейсхолдер {{words}} в промпте сжатия)"
-              format={(v) => `~${v}`}
-              min={WORDS_MIN}
-              max={WORDS_MAX}
-              step={50}
-              value={Math.max(WORDS_MIN, Math.min(settings.compactWords, WORDS_MAX))}
-              onCommit={(v) => onUpdate({ compactWords: v })}
-            />
-            <Button variant="light" fullWidth leftSection={<Shrink size={18} />} loading={busy} onClick={handleCompact}>
-              Сжать сейчас
+      <Switch
+        label="Сжатие истории"
+        description="Заменять ранние сцены памятью этой ветки. Оригиналы сохранятся."
+        checked={enabled}
+        disabled={!stats.compactAvailable || busy}
+        onChange={(e) => update({ compactEnabled: e.currentTarget.checked })}
+      />
+      {!stats.compactAvailable && (
+        <Text size="sm" c="dimmed">
+          Включите «Долгосрочную память» в порядке промптов шаблона.
+        </Text>
+      )}
+      {enabled && (
+        <>
+          <Switch
+            label="Авто-сжатие"
+            description={
+              stats.contextLimit == null
+                ? "Задайте размер контекста в пресете."
+                : "При заполнении окна обрабатывать одну порцию за нажатие."
+            }
+            checked={stats.contextLimit != null && settings.compactAutoEnabled}
+            disabled={busy || stats.contextLimit == null}
+            onChange={(e) => update({ compactAutoEnabled: e.currentTarget.checked })}
+          />
+          <ValueSlider
+            label="Размер порции"
+            disabled={busy}
+            hint={`Для сжатия нужно от ${fmt(portion * 2)} токенов живой истории. Сейчас ${fmt(stats.tokensLive)}.`}
+            value={portion}
+            min={MEMORY_PORTION.min}
+            max={MEMORY_PORTION.max}
+            step={MEMORY_PORTION.step}
+            format={(v) => fmt(v) + " ток."}
+            onCommit={(compactPortion) => update({ compactPortion })}
+          />
+          {!stats.compactReady && stats.tokensLive >= portion * 2 && (
+            <Text size="sm" c="dimmed">
+              Нужна граница между целыми битами, чтобы сохранить ещё одну порцию.
+            </Text>
+          )}
+          <Button
+            variant="light"
+            leftSection={<Shrink size={18} />}
+            disabled={busy || !state || !stats.compactReady}
+            onClick={compact}
+          >
+            Сжать сейчас
+          </Button>
+          {state === undefined ? (
+            <Loader size="sm" />
+          ) : state === null ? (
+            <Button variant="default" onClick={() => retry((v) => v + 1)}>
+              Загрузить память повторно
             </Button>
-            {loading ? (
-              <div className={styles.center}>
-                <Loader size="sm" />
-              </div>
-            ) : compactions.length === 0 ? (
-              <Text size="sm" c="dimmed" ta="center">
-                Пересказов пока нет
-              </Text>
-            ) : (
-              <div className={styles.list}>
-                {compactions.map((c, i) => (
-                  <CompactionItem
-                    key={c.id}
-                    compaction={c}
-                    number={i + 1}
-                    busy={busy}
-                    onRemove={() => handleRemove(c.id)}
-                  />
-                ))}
-              </div>
-            )}
-          </Stack>
-        </Collapse>
-      </div>
+          ) : (
+            <>
+              <Box style={{ borderTop: "1px solid var(--app-color-divider)" }} pt="md">
+                <Group justify="space-between" gap={4}>
+                  <Text fw={500}>Долгосрочная память</Text>
+                  <Text size="xs" c="dimmed">
+                    {fmt(current?.tokens ?? 0)} / {fmt(MEMORY_LIMIT)}
+                  </Text>
+                </Group>
+                <Text size="xs" c="dimmed">
+                  {coverage(current, beats)}
+                </Text>
+                <Text size="sm" c="dimmed" mt={6} lineClamp={2} style={{ overflowWrap: "anywhere" }}>
+                  {current?.memory || current?.pinned || "Можно заполнить до первого сжатия."}
+                </Text>
+              </Box>
+              <Button variant="default" disabled={busy} leftSection={<BookOpen size={18} />} onClick={() => setOpen(true)}>
+                Открыть память
+              </Button>
+              {open && (
+                <MemoryEditor
+                  versions={state.versions}
+                  beats={beats}
+                  onCount={count}
+                  onClose={() => setOpen(false)}
+                  onSave={async (fields) => {
+                    const saved = await memoryApi.save(storyId, {
+                      ...fields,
+                      versionId: current?.id ?? null,
+                      pointId: state.pointId,
+                    });
+                    setState({ ...state, versions: [saved, ...state.versions] });
+                    onChanged();
+                  }}
+                />
+              )}
+            </>
+          )}
+        </>
+      )}
     </SettingsCard>
   );
 }

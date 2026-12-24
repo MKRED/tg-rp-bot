@@ -2,7 +2,6 @@
 export type {
   CreateStoryRequest as StoryCreateInput,
   StoryAvatarRef,
-  StoryCompaction,
   StoryDetail,
   StoryListItem,
   StoryMessage,

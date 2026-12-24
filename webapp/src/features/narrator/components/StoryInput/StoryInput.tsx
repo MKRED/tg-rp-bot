@@ -1,16 +1,22 @@
 import { ActionIcon, Textarea } from "@mantine/core";
+import { useElementSize } from "@mantine/hooks";
 import { motion } from "framer-motion";
 import { ChevronsRight, Languages, SendHorizontal } from "lucide-react";
-import { forwardRef, useImperativeHandle, useRef, useState } from "react";
+import { forwardRef, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import { MOTION_TRANSITION } from "../../../../shared/theme/motion";
 import styles from "./StoryInput.module.css";
 
+// Черновики живут только в памяти вкладки. Настройки и возврат на исходную ветку сохраняют текст.
+const drafts = new Map<string, string>();
 export interface StoryInputHandle {
+  clear: () => void;
   /** Подставить текст в поле как редактируемый черновик директивы (фокус, курсор в конец). */
   setDraft: (text: string) => void;
 }
 
 interface StoryInputProps {
+  draftKey: string;
+  onEdit: () => void;
   /** Пустая строка — «Дальше», непустая — режиссёрская директива. */
   onAdvance: (directive: string) => void;
   /** Шторка перевода черновика (кнопка при пустом поле). */
@@ -24,14 +30,32 @@ interface StoryInputProps {
  * директиву». Нижний отступ safe area — здесь: поле — нижний элемент экрана.
  */
 export const StoryInput = forwardRef<StoryInputHandle, StoryInputProps>(function StoryInput(
-  { onAdvance, onTranslate, disabled },
+  { onAdvance, onTranslate, disabled, draftKey, onEdit },
   ref,
 ) {
-  const [value, setValue] = useState("");
+  // Уведомления живут в портале. Учитываем рост поля и видимую высоту окна с клавиатурой.
+  const { ref: barRef, height } = useElementSize<HTMLDivElement>();
+  useLayoutEffect(() => {
+    if (!height) return;
+    const style = document.documentElement.style;
+    style.setProperty("--app-toast-inset", `calc(100% - var(--app-viewport-height, 100%) + ${height}px)`);
+    return () => {
+      style.removeProperty("--app-toast-inset");
+    };
+  }, [height]);
+
+  const [value, setInput] = useState(() => drafts.get(draftKey) ?? "");
+  const setValue = (v: string) => {
+    if (v) drafts.set(draftKey, v);
+    else drafts.delete(draftKey);
+    setInput(v);
+    onEdit();
+  };
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const empty = !value.trim();
 
   useImperativeHandle(ref, () => ({
+    clear: () => setValue(""),
     setDraft: (text: string) => {
       setValue(text);
       // value применится после рендера — фокус и курсор в конец на следующем кадре.
@@ -47,11 +71,10 @@ export const StoryInput = forwardRef<StoryInputHandle, StoryInputProps>(function
   const submit = () => {
     if (disabled) return;
     onAdvance(value.trim());
-    setValue("");
   };
 
   return (
-    <div className={styles.bar}>
+    <div ref={barRef} className={styles.bar}>
       <div className={styles.inner}>
         {/* Кнопка перевода — только при пустом поле. Появляется с анимацией, а исчезает сразу: пока она
             сворачивалась бы, autosize поля успел бы померить высоту по старой (узкой) ширине. */}

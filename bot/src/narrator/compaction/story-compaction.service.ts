@@ -1,108 +1,86 @@
-import { ConflictException, HttpException, Injectable, NotFoundException } from "@nestjs/common";
+import { ConflictException, HttpException, Injectable } from "@nestjs/common";
+import type { StoryMemory } from "@tg-rp-bot/shared";
 import { llmHttpError } from "../../common/llm-http-error.js";
-import { MissingApiKeyError } from "../../llm/errors.js";
 import { LlmService } from "../../llm/llm.service.js";
-import logger from "../../logger.js";
-import { retry } from "../../utils/index.js";
-import { buildStoryCompletion, type StoryContext } from "../generation/story-completion.js";
+import type { ResponsesRequestOptions } from "../../llm/responses/types.js";
 import { StoryContextService } from "../story-context.service.js";
-import { CompactionsRepository } from "./compactions.repository.js";
-import { compactBlockReason, compactionPrompt, compactionRequest, planStoryCompaction } from "./story-compaction-plan.js";
+import type { StoryContext } from "../generation/story-completion.js";
+import { changed, CompactionsRepository } from "./compactions.repository.js";
+import { planStoryCompaction } from "./story-compaction-plan.js";
+import { applyMemoryPatch, memoryRequest, MemoryValidationError } from "./memory-patch.js";
 
-/**
- * Сжатие истории: старейшие сообщения живого хвоста → пересказы (отдельный LLM-вызов на сегмент,
- * summary шифруется в story_compactions). Триггеры — ручной POST /compact и авто перед битом в advance.
- *
- * Блокировка по storyId — поле синглтона, общая для ручного сжатия и авто-сжатия любого advance: два
- * сжатия одной истории разом дали бы двойной seq и гонку якорей (паттерн processing-lock, CLAUDE.md).
- */
+function signature(c: StoryContext) {
+  return JSON.stringify([
+    c.story.activeMessageId,
+    c.memory?.id,
+    c.settings,
+    c.preset,
+    c.template,
+    c.story.messages.map((m) => [m.id, m.content]),
+  ]);
+}
+
 @Injectable()
 export class StoryCompactionService {
-  private readonly compacting = new Set<number>();
-
+  private readonly busy = new Set<number>();
   constructor(
     private readonly access: StoryContextService,
-    private readonly compactions: CompactionsRepository,
+    private readonly repo: CompactionsRepository,
     private readonly llm: LlmService,
   ) {}
 
-  /**
-   * Один проход сжатия. Возвращает число созданных пересказов (0 — сжимать нечего). Отказы — с телами
-   * Hono-версии: 404 not_found, 409 busy / unavailable / gate_off / no_active; сбой LLM — 400
-   * no_api_key или 500.
-   */
-  async compact(userId: string, storyId: number): Promise<number> {
-    if (this.compacting.has(storyId)) throw new ConflictException("busy");
-    this.compacting.add(storyId);
-    const t0 = Date.now();
+  /** Взаимное исключение ручных сжатий и отправок, включая проверку повторной доставки. */
+  async run<T>(storyId: number, requestId: string | undefined, action: () => Promise<T>) {
+    if (this.busy.has(storyId)) throw new ConflictException("Дождитесь завершения текущего запроса.");
+    this.busy.add(storyId);
     try {
-      const ctx = await this.access.requireContext(userId, storyId).catch((err: unknown) => {
-        throw err instanceof NotFoundException ? new NotFoundException("not_found") : err;
-      });
-      const { msgs, compactComponentEnabled } = buildStoryCompletion(ctx, { trim: false });
-      const blocked = compactBlockReason(ctx, compactComponentEnabled);
-      if (blocked) throw new ConflictException(blocked);
-
-      const { floor, chain, segments } = planStoryCompaction(ctx, msgs);
-      if (segments.length === 0) {
-        logger.info({ userId, storyId, floor }, "Story compaction no-op (nothing to compact)");
-        return 0;
-      }
-      await this.summarize(userId, ctx, segments, chain.map((c) => c.summary), chain.at(-1)?.toAnchorId ?? null);
-      logger.info({ durationMs: Date.now() - t0, userId, storyId, created: segments.length, floor }, "Story compaction done");
-      return segments.length;
-    } catch (err) {
-      if (err instanceof HttpException) throw err;
-      if (err instanceof MissingApiKeyError) logger.warn({ userId, storyId }, "Story compaction: не задан ключ DeepSeek");
-      else logger.error({ err, userId, storyId }, "Failed to compact story");
-      throw llmHttpError(err);
+      await this.repo.checkRequest(storyId, requestId);
+      return await action();
     } finally {
-      this.compacting.delete(storyId);
+      this.busy.delete(storyId);
     }
   }
 
-  /** Пересказ каждого сегмента по очереди: прошлые пересказы (и только что созданные) — «story so far». */
-  private async summarize(
-    userId: string,
-    ctx: StoryContext,
-    segments: ReturnType<typeof planStoryCompaction>["segments"],
-    priorSummaries: string[],
-    lastAnchorId: number | null,
-  ): Promise<void> {
-    const storyId = ctx.story.id;
-    const prompt = compactionPrompt(ctx.template, ctx.settings.compactWords);
-    let seq = await this.compactions.nextSeq(storyId);
-    let fromAnchorId = lastAnchorId;
-    for (const seg of segments) {
-      const result = await retry(
-        // Сжатие — задача на рассуждение (выделить главное, связать события): «мышление» просим всегда,
-        // уровень — из пресета истории.
-        () =>
-          this.llm.complete({
-            messages: compactionRequest(prompt, priorSummaries, seg.beatTexts),
-            userId,
-            debugLabel: "compact",
-            requestReasoning: true,
-            reasoningEffort: ctx.preset?.reasoningEffort ?? undefined,
-            model: ctx.preset?.model ?? undefined,
-          }),
-        3,
-        1500,
-        "compactStory",
-        (err) => !(err instanceof MissingApiKeyError),
-      );
-      const summary = result.content.trim();
-      await this.compactions.insert(userId, storyId, {
-        seq,
-        fromAnchorId,
-        toAnchorId: seg.anchorId,
-        summary,
-        coveredCount: seg.coveredCount,
-        coveredTokens: seg.coveredTokens,
+  async compact(userId: string, storyId: number, requestId?: string, pointId?: number, versionId?: number | null) {
+    await this.access.requireRow(userId, storyId);
+    return this.run(storyId, requestId, async () => {
+      const ctx = await this.access.requireContext(userId, storyId);
+      if (
+        (pointId != null && pointId !== ctx.story.activeMessageId) ||
+        (versionId !== undefined && versionId !== (ctx.memory?.id ?? null))
+      )
+        throw changed();
+      return this.step(userId, ctx, requestId);
+    });
+  }
+
+  /** Модель работает вне транзакции. После её ответа ещё раз проверяем ветку, текст и настройки. */
+  async step(userId: string, ctx: StoryContext, requestId?: string) {
+    const { id, activeMessageId: point } = ctx.story;
+    const { ready, segment } = planStoryCompaction(ctx);
+    if (!point || !ready || ctx.story.messages.at(-1)?.kind !== "beat")
+      throw new ConflictException("Сжатие недоступно. Проверьте настройки и объём живой истории.");
+    const excerpt = segment.map((m) => m.content).join("\n\n");
+    const original = ctx.memory ?? { memory: "", pinned: "" };
+    const initial = signature(ctx);
+    const ask = async (request: ResponsesRequestOptions) => {
+      const result = await this.llm.respond(request).catch((e: unknown) => {
+        throw e instanceof HttpException ? e : llmHttpError(e);
       });
-      priorSummaries.push(summary);
-      fromAnchorId = seg.anchorId;
-      seq += 1;
+      if (initial !== signature(await this.access.requireContext(userId, id))) throw changed();
+      return result;
+    };
+
+    const result = await ask(memoryRequest(userId, ctx, excerpt));
+    let fields: StoryMemory;
+    try {
+      fields = applyMemoryPatch(original, result);
+    } catch (error) {
+      // Одна попытка исправления той же порции. Ошибки провайдера и записи сюда не попадают.
+      if (!(error instanceof MemoryValidationError)) throw error;
+      const retry = memoryRequest(userId, ctx, excerpt, { result, feedback: error.feedback });
+      fields = applyMemoryPatch(original, await ask(retry));
     }
+    return this.repo.save(userId, id, point, ctx.memory?.id ?? null, fields, segment.at(-1)!.id, "model", requestId);
   }
 }

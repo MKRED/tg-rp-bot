@@ -38,17 +38,24 @@ export function StoryPage() {
 
   const { story, messages, setMessages, loading, error, reload, retry } = useStory(storyId);
   const { settings } = useStorySettings(storyId);
-  const { translate, retranslate, removeTranslation, autoTranslatingIds, suppressAutoTranslate } =
-    useStoryTranslation(storyId, messages, setMessages, settings, Boolean(story));
+  const { translate, retranslate, removeTranslation, autoTranslatingIds, suppressAutoTranslate } = useStoryTranslation(
+    storyId,
+    messages,
+    setMessages,
+    settings,
+    Boolean(story),
+  );
 
-  // Подтверждение директивы и готовый бит заменяют уже показанный текст без мерцания.
+  // При обновлении ленты не анимируем подтверждённый ход и готовый бит повторно.
   const handleMessageConfirmed = useCallback((message: StoryMessage) => feedRef.current?.markAnimated(message.id), []);
   const handleDirectiveLost = useCallback((directive: string) => inputRef.current?.setDraft(directive), []);
-  const { advance, regenerate, sending, pendingDirective, streamingText, statusPhase } = useStoryGeneration(storyId, {
+  const { advance, regenerate, sending, clearNotice, streamingText } = useStoryGeneration(storyId, {
+    pointId: story?.activeMessageId ?? undefined,
     setMessages,
     reload,
     onMessageConfirmed: handleMessageConfirmed,
     onDirectiveLost: handleDirectiveLost,
+    onAccepted: () => inputRef.current?.clear(),
   });
 
   // Не findLast: ES2023, сборка — es2022 (методы не транспилируются), а WebView Telegram бывают старыми.
@@ -100,9 +107,7 @@ export function StoryPage() {
     try {
       const updated = await editStoryBeat(storyId, messageId, trimmed);
       setMessages((prev) =>
-        prev.map((m) =>
-          m.id === messageId ? { ...m, content: updated.content, translations: updated.translations } : m,
-        ),
+        prev.map((m) => (m.id === messageId ? { ...m, content: updated.content, translations: updated.translations } : m)),
       );
     } catch (err) {
       console.error("Failed to edit story beat", err);
@@ -129,9 +134,7 @@ export function StoryPage() {
         loading={loading}
         error={story ? null : error}
         onRetry={retry}
-        pendingDirective={pendingDirective}
         streamingText={streamingText}
-        statusPhase={statusPhase}
         renderMessage={(m) => {
           const flags = storyTranslateFlags(settings, m);
           return (
@@ -160,7 +163,10 @@ export function StoryPage() {
 
       {story && (
         <StoryInput
+          key={story.id + "-" + story.activeMessageId}
+          draftKey={story.id + "-" + story.activeMessageId}
           ref={inputRef}
+          onEdit={clearNotice}
           onAdvance={advance}
           onTranslate={() => setTranslateOpen(true)}
           disabled={sending}

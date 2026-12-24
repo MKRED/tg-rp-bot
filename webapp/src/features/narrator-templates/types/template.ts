@@ -24,7 +24,7 @@ export const NARRATOR_PROMPT_COMPONENT_LABELS: Record<StoryPromptComponentId, st
   premise: "Вводная истории",
   lorebook: "Книга знаний",
   auxiliary: "Вспомогательный промпт",
-  compact: "Краткое содержание",
+  compact: "Долгосрочная память",
   history: "Лента истории",
   postHistory: "Инструкция после истории",
 };
@@ -35,7 +35,7 @@ export const NARRATOR_PROMPT_COMPONENT_SOURCES: Record<StoryPromptComponentId, s
   premise: "из истории",
   lorebook: "из книги знаний истории",
   auxiliary: "из этого шаблона",
-  compact: "пересказы сжатых сообщений",
+  compact: "события ветки и закрепления автора",
   history: "сообщения истории",
   postHistory: "из этого шаблона",
 };

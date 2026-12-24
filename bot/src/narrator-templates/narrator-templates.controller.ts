@@ -3,6 +3,11 @@ import { CurrentUser } from "../auth/current-user.decorator.js";
 import { NarratorTemplatesService } from "./narrator-templates.service.js";
 import { NarratorTemplateInputDto } from "./dto/narrator-template-input.dto.js";
 
+/** Старый промпт пересказов остаётся только в базе. */
+function publicTemplate<T extends { legacyCompactionPrompt: string }>({ legacyCompactionPrompt: _, ...template }: T) {
+  return template;
+}
+
 /**
  * /api/narrator-templates — CRUD narrator-шаблонов текущего пользователя. Форма ответов (`{ templates }`,
  * `{ template }`, `{ ok: true }`) — контракт webapp, сохранён с Hono-версии.
@@ -19,21 +24,17 @@ export class NarratorTemplatesController {
 
   @Get(":id")
   async get(@CurrentUser() userId: string, @Param("id", ParseIntPipe) id: number) {
-    return { template: await this.templates.get(userId, id) };
+    return { template: publicTemplate(await this.templates.get(userId, id)) };
   }
 
   @Post()
   async create(@CurrentUser() userId: string, @Body() input: NarratorTemplateInputDto) {
-    return { template: await this.templates.create(userId, input) };
+    return { template: publicTemplate(await this.templates.create(userId, input)) };
   }
 
   @Put(":id")
-  async update(
-    @CurrentUser() userId: string,
-    @Param("id", ParseIntPipe) id: number,
-    @Body() input: NarratorTemplateInputDto,
-  ) {
-    return { template: await this.templates.update(userId, id, input) };
+  async update(@CurrentUser() userId: string, @Param("id", ParseIntPipe) id: number, @Body() input: NarratorTemplateInputDto) {
+    return { template: publicTemplate(await this.templates.update(userId, id, input)) };
   }
 
   @Delete(":id")

@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import type { GenerationPreset, NarratorTemplate } from "../../db/schema.js";
 import type { PromptEntry } from "../../knowledge-books/entries/entries-prompt.repository.js";
 import { DEFAULT_NARRATOR_PROMPT_ORDER, DEFAULT_NARRATOR_TEMPLATE } from "../../prompt/storyPromptBuilder/index.js";
-import type { CompactionRow } from "../compaction/compactions.repository.js";
 import { buildStoryCompletion, type StoryContext, selectLorebook } from "./story-completion.js";
 
 const msg = (id: number, role: "user" | "assistant", kind: StoryMessage["kind"], content: string): StoryMessage => ({
@@ -30,37 +29,65 @@ const story = { id: 7, premise: "Средневековье", activeMessageId: 4
 const settings = { compactEnabled: true } as StorySettings;
 const compactOn = DEFAULT_NARRATOR_PROMPT_ORDER.map((i) => (i.id === "compact" ? { ...i, enabled: true } : i));
 const template = (over: Partial<NarratorTemplate> = {}) =>
-  ({ systemPrompt: "Ты рассказчик.", promptOrder: compactOn, auxiliarySystemPrompt: "", postHistoryInstruction: "", continueMarker: "", leadingUserMarker: "", ...over }) as NarratorTemplate;
-const compaction = { id: 1, seq: 0, fromAnchorId: null, toAnchorId: 3, summary: "Рыцарь пришёл к дракону.", coveredCount: 3, coveredTokens: 30, createdAt: "" } as CompactionRow;
+  ({
+    systemPrompt: "Ты рассказчик.",
+    promptOrder: compactOn,
+    auxiliarySystemPrompt: "",
+    postHistoryInstruction: "",
+    continueMarker: "",
+    leadingUserMarker: "",
+    ...over,
+  }) as NarratorTemplate;
 const ctx = (over: Partial<StoryContext> = {}): StoryContext => ({
   story,
   template: template(),
   preset: null,
   settings,
-  compactions: [compaction],
+  memory: {
+    id: 1,
+    source: "author",
+    memory: "Рыцарь пришёл к дракону.",
+    pinned: "Корона",
+    coveredThrough: 3,
+    tokens: 10,
+    createdAt: "",
+  },
   entries: [],
   ...over,
 });
-const text = (c: StoryContext) => buildStoryCompletion(c).msgs.map((m) => m.content).join("\n");
+const text = (c: StoryContext) =>
+  buildStoryCompletion(c)
+    .msgs.map((m) => m.content)
+    .join("\n");
 
 describe("buildStoryCompletion", () => {
-  it("пересказ применяется: сжатые биты уходят из истории, пересказ — в запрос", () => {
+  it("в запрос входят текущая память и биты после её границы", () => {
     const out = text(ctx());
     expect(out).toContain("Рыцарь пришёл к дракону.");
     expect(out).not.toContain("Рыцарь входит в пещеру.");
     expect(out).toContain("дракон просыпается");
   });
 
-  it("сжатие выключено в настройках — история целиком, пересказа нет", () => {
+  it("сжатие выключено в настройках — история целиком, памяти нет", () => {
     const out = text(ctx({ settings: { compactEnabled: false } as StorySettings }));
     expect(out).not.toContain("Рыцарь пришёл к дракону.");
+    expect(out).not.toContain("Корона");
     expect(out).toContain("Рыцарь входит в пещеру.");
   });
 
-  it("компонент compact выключен в шаблоне — пересказ не применяется, гейт сообщается", () => {
-    const res = buildStoryCompletion(ctx({ template: template({ promptOrder: DEFAULT_NARRATOR_PROMPT_ORDER.map((i) => ({ ...i, enabled: i.id !== "compact" })) }) }));
+  it("компонент compact выключен в шаблоне — память не применяется", () => {
+    const res = buildStoryCompletion(
+      ctx({
+        template: template({ promptOrder: DEFAULT_NARRATOR_PROMPT_ORDER.map((i) => ({ ...i, enabled: i.id !== "compact" })) }),
+      }),
+    );
     expect(res.compactComponentEnabled).toBe(false);
     expect(res.msgs.map((m) => m.content).join("\n")).toContain("Рыцарь входит в пещеру.");
+  });
+
+  it("регенерация использует сохранённый режим хода", () => {
+    expect(text(ctx({ replayEnabled: false }))).not.toContain("Корона");
+    expect(text(ctx({ settings: { compactEnabled: false } as StorySettings, replayEnabled: true }))).toContain("Корона");
   });
 
   it("без шаблона — дефолтная инструкция рассказчика; без пресета — пустой сэмплинг", () => {
@@ -76,7 +103,12 @@ describe("buildStoryCompletion", () => {
 });
 
 describe("selectLorebook", () => {
-  const entry = (text: string, activation: PromptEntry["activation"], keywords: string[] = [], keywordDepth = 2): PromptEntry => ({
+  const entry = (
+    text: string,
+    activation: PromptEntry["activation"],
+    keywords: string[] = [],
+    keywordDepth = 2,
+  ): PromptEntry => ({
     text,
     activation,
     keywords,
@@ -86,7 +118,12 @@ describe("selectLorebook", () => {
   it("always_on — всегда; keyword — только если слово в последних keywordDepth сообщениях пути", () => {
     const contents = ["дракон спит", "рыцарь входит", "тишина"];
     const out = selectLorebook(
-      [entry("A", "always_on"), entry("Рыцарь", "keyword", ["рыцарь"]), entry("Дракон", "keyword", ["дракон"]), entry("  ", "always_on")],
+      [
+        entry("A", "always_on"),
+        entry("Рыцарь", "keyword", ["рыцарь"]),
+        entry("Дракон", "keyword", ["дракон"]),
+        entry("  ", "always_on"),
+      ],
       contents,
     );
     expect(out).toEqual(["A", "Рыцарь"]);

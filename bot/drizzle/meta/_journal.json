@@ -414,6 +414,13 @@
       "when": 1797318157065,
       "tag": "0058_canvas_resolution",
       "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1798074269204,
+      "tag": "0059_narrator_memory",
+      "breakpoints": true
     }
   ]
 }

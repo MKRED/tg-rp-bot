@@ -6,7 +6,6 @@ import { schema } from "../../db/index.js";
 import type { StoryMessage as StoryMessageRow } from "../../db/schema.js";
 import logger from "../../logger.js";
 import { decryptField, decryptTranslations, encryptField } from "../../utils/index.js";
-import { CompactionsRepository } from "../compaction/compactions.repository.js";
 import { StoryPathRepository } from "../story-path.repository.js";
 import { UserKeysService } from "../../user-keys/user-keys.service.js";
 
@@ -26,7 +25,6 @@ export class StoryMessagesRepository {
   constructor(
     private readonly database: DatabaseService,
     private readonly path: StoryPathRepository,
-    private readonly compactions: CompactionsRepository,
     private readonly keys: UserKeysService,
   ) {}
 
@@ -38,12 +36,13 @@ export class StoryMessagesRepository {
     role: MessageRole,
     kind: StoryMessageKind,
     content: string,
+    snapshot?: { memoryEnabled: boolean; memoryVersionId: number | null; requestId?: string },
   ): Promise<StoryMessageRow> {
     const t0 = Date.now();
     const key = await this.keys.forUser(userId);
     const [row] = await this.database.db
       .insert(schema.storyMessages)
-      .values({ storyChatId: storyId, parentId, role, kind, content: encryptField(content, key) })
+      .values({ storyChatId: storyId, parentId, role, kind, ...snapshot, content: encryptField(content, key) })
       .returning();
     logger.debug({ durationMs: Date.now() - t0, userId, storyId, messageId: row!.id, role, kind }, "Story message inserted");
     return decryptRow(row!, await this.keys.forUser(userId));
@@ -90,7 +89,7 @@ export class StoryMessagesRepository {
   /**
    * Удаляет сообщение и поддерево, затем вычищает осиротевшие user-ходы вверх (история должна
    * заканчиваться битом, а не висящей директивой). Курсор на удалённом узле переносится на
-   * выжившего предка; пересказы с якорем в удалённом — инвалидируются каскадом вперёд.
+   * выжившего предка; версии соседних веток сохраняются.
    */
   async removeSubtree(userId: string, storyId: number, messageId: number): Promise<boolean> {
     const t0 = Date.now();
@@ -132,7 +131,7 @@ export class StoryMessagesRepository {
       if (survivor != null) await this.moveCursorToLeaf(storyId, survivor);
       else await this.setCursor(storyId, null);
     }
-    await this.compactions.invalidateByRemovedIds(storyId, removed);
+    // Версии удалённых узлов удаляются по внешним ключам в той же транзакции.
 
     logger.info(
       { durationMs: Date.now() - t0, storyId, messageId, deletedCount: descendantIds.size + prunedIds.size },
@@ -163,7 +162,10 @@ export class StoryMessagesRepository {
    * это мёртвый триггер, история не должна на нём заканчиваться. Стоп на первом бите или узле, у
    * которого ещё есть дети (другая ветка). Возвращает выжившего (на него встанет курсор) и id удалённых.
    */
-  private async pruneOrphanSteers(storyId: number, startId: number | null): Promise<{ survivor: number | null; prunedIds: Set<number> }> {
+  private async pruneOrphanSteers(
+    storyId: number,
+    startId: number | null,
+  ): Promise<{ survivor: number | null; prunedIds: Set<number> }> {
     const prunedIds = new Set<number>();
     let current = startId;
     while (current != null) {
