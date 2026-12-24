@@ -1,8 +1,9 @@
-import { Box, Button, CopyButton, Modal, Progress, Select, Stack, Tabs, Text, Textarea, Title } from "@mantine/core";
+import { Box, Button, CopyButton, Modal, Progress, Select, Stack, Tabs, Text, Title } from "@mantine/core";
 import { useMediaQuery } from "@mantine/hooks";
 import { MEMORY_LIMIT, type MemoryVersion, type StoryMemory } from "@tg-rp-bot/shared";
 import { BookOpen, Check, Copy, History } from "lucide-react";
 import { useEffect, useState } from "react";
+import { PromptEditorField } from "../../../../../shared/components/PromptEditorField";
 import { pluralRu } from "../../../../../shared/text/pluralRu";
 import { confirmAction } from "../../../../../shared/telegram/confirm";
 import { pushBackInterceptor } from "../../../../../shared/telegram/backInterceptor";
@@ -45,12 +46,17 @@ export function MemoryEditor({ versions, beats, onCount, onSave, onClose }: Prop
   const [index, select] = useState(0);
   const [count, setCount] = useState<number | null>(current?.tokens ?? 0);
   const [error, setError] = useState("");
+  const [countAttempt, setCountAttempt] = useState(0);
   const [saving, setSaving] = useState(false);
+  const [promptOpen, setPromptOpen] = useState(false);
   const dirty = draft.memory !== (current?.memory ?? "") || draft.pinned !== (current?.pinned ?? "");
   const past = index !== 0;
   const version = versions[index];
   const value = past && version ? version : draft;
   const tokens = past && version ? version.tokens : count;
+  const countFailed = !past && tokens === null && !!error;
+  const emptyVersion = past && !value.memory.trim() && !value.pinned.trim();
+  const versionHint = emptyVersion ? "В этой версии оба поля пусты." : "Эту версию можно просмотреть и скопировать.";
   const options = versions
     .slice(1)
     .map((v, i) => ({ value: String(i + 1), label: `№ ${versions.length - i - 1} · ${date(v, true)}` }));
@@ -71,14 +77,14 @@ export function MemoryEditor({ versions, beats, onCount, onSave, onClose }: Prop
           if (valid) setCount(n);
         })
         .catch(() => {
-          if (valid) setError("Не удалось посчитать токены. Проверьте соединение и повторите ввод.");
+          if (valid) setError("Не удалось посчитать токены. Проверьте соединение.");
         });
     }, 300);
     return () => {
       valid = false;
       clearTimeout(timeout);
     };
-  }, [draft, dirty, current, onCount]);
+  }, [draft, dirty, current, onCount, countAttempt]);
 
   const close = async () => {
     if (saving) return;
@@ -88,7 +94,9 @@ export function MemoryEditor({ versions, beats, onCount, onSave, onClose }: Prop
     )
       onClose();
   };
-  useEffect(() => pushBackInterceptor(() => void close()));
+  useEffect(() => {
+    if (!promptOpen) return pushBackInterceptor(() => void close());
+  });
   const save = async () => {
     setSaving(true);
     try {
@@ -105,6 +113,9 @@ export function MemoryEditor({ versions, beats, onCount, onSave, onClose }: Prop
       opened
       onClose={close}
       fullScreen={phone}
+      closeOnEscape={!promptOpen}
+      closeOnClickOutside={!promptOpen}
+      trapFocus={!promptOpen}
       size="lg"
       title={<Title order={4}>Долгосрочная память</Title>}
       closeButtonProps={{ "aria-label": "Закрыть память", size: 44 }}
@@ -149,33 +160,35 @@ export function MemoryEditor({ versions, beats, onCount, onSave, onClose }: Prop
           </Text>
           <Text size="sm" c="dimmed" mt={4}>
             {past
-              ? "Эту версию можно просмотреть и скопировать."
+              ? versionHint
               : "Изменения действуют для новых продолжений из этой точки. Готовые ветки сохранят свою память."}
           </Text>
         </Box>
-        <Textarea
-          label="Память"
-          description={past ? undefined : "Рассказчик обновляет этот текст при сжатии."}
-          minRows={6}
-          autosize
-          maxRows={12}
+        <PromptEditorField
+          header="Память"
+          hint={past ? undefined : "Рассказчик обновляет этот текст при сжатии."}
+          placeholder="Важные события и детали истории"
           value={value.memory}
-          readOnly={past || saving}
-          onChange={(e) => update({ memory: e.currentTarget.value })}
+          readOnly={past}
+          disabled={saving}
+          showTokenEstimate={false}
+          onOpenChange={setPromptOpen}
+          onChange={(memory) => update({ memory })}
         />
-        <Textarea
-          label="Закреплено автором"
-          description={past ? undefined : "Необязательно. Рассказчик оставит текст без изменений."}
-          minRows={2}
-          autosize
-          maxRows={6}
+        <PromptEditorField
+          header="Закреплено автором"
+          hint={past ? undefined : "Необязательно. Рассказчик оставит этот текст без изменений."}
+          placeholder="Что должно остаться без изменений"
           value={value.pinned}
-          readOnly={past || saving}
-          onChange={(e) => update({ pinned: e.currentTarget.value })}
+          readOnly={past}
+          disabled={saving}
+          showTokenEstimate={false}
+          onOpenChange={setPromptOpen}
+          onChange={(pinned) => update({ pinned })}
         />
         <Box>
           <Text ta="right" mb={6} size="xs" c={tokens != null && tokens > MEMORY_LIMIT ? "red" : "dimmed"} aria-live="polite">
-            {tokens === null ? "Подсчёт…" : `${fmt(tokens)} / ${fmt(MEMORY_LIMIT)} токенов`}
+            {tokens === null ? (countFailed ? "Подсчёт недоступен" : "Подсчёт…") : `${fmt(tokens)} / ${fmt(MEMORY_LIMIT)} токенов`}
           </Text>
           <Progress
             aria-label="Заполнение памяти"
@@ -197,11 +210,26 @@ export function MemoryEditor({ versions, beats, onCount, onSave, onClose }: Prop
         {past ? (
           <CopyButton value={[value.memory, value.pinned].filter(Boolean).join("\n\n")}>
             {({ copied, copy }) => (
-              <Button variant="light" onClick={copy} leftSection={copied ? <Check size={18} /> : <Copy size={18} />}>
+              <Button
+                variant="light"
+                disabled={emptyVersion}
+                onClick={copy}
+                leftSection={copied ? <Check size={18} /> : <Copy size={18} />}
+              >
                 {copied ? "Скопировано" : "Копировать версию"}
               </Button>
             )}
           </CopyButton>
+        ) : countFailed ? (
+          <Button
+            variant="default"
+            onClick={() => {
+              setError("");
+              setCountAttempt((n) => n + 1);
+            }}
+          >
+            Повторить подсчёт
+          </Button>
         ) : (
           <Button disabled={tokens == null || tokens > MEMORY_LIMIT || !dirty} loading={saving} onClick={save}>
             Сохранить

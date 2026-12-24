@@ -24,14 +24,17 @@ interface Props {
   messages: StoryMessage[];
   settings: StorySettings;
   stats: StoryStats;
-  onUpdate: (patch: Partial<StorySettings>) => Promise<void> | void;
+  saving: boolean;
+  onUpdate: (patch: Partial<StorySettings>) => void;
   onChanged: () => void;
 }
 
-export function StoryCompactCard({ storyId, messages, settings, stats, onUpdate, onChanged }: Props) {
+export function StoryCompactCard({ storyId, messages, settings, stats, saving, onUpdate, onChanged }: Props) {
   const { showToast } = useToast();
   const [open, setOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<"compact" | "changeLast" | null>(null);
+  const busy = pending !== null;
+  const compacting = pending === "compact";
   const [attempt, retry] = useState(0);
   const [state, setState] = useState<MemoryState | null>();
   const current = state?.versions[0];
@@ -55,44 +58,42 @@ export function StoryCompactCard({ storyId, messages, settings, stats, onUpdate,
       active = false;
     };
   }, [storyId, enabled, attempt]);
+  const refreshMemory = () => {
+    retry((v) => v + 1);
+    onChanged();
+  };
   const compact = async () => {
-    if (!state) return;
-    setBusy(true);
+    if (!state || busy) return;
+    if (saving) {
+      showToast({ type: "info", message: "Дождитесь сохранения настроек истории." });
+      return;
+    }
+    setPending("compact");
     try {
       await memoryApi.compact(storyId, state.pointId, current?.id ?? null);
-      retry((v) => v + 1);
-      onChanged();
+      refreshMemory();
       showToast({ type: "success", message: "Память обновлена" });
     } catch (e) {
-      showToast({ type: "error", message: e instanceof Error ? e.message : "Не удалось сжать историю" });
+      const conflict = e instanceof ApiError && e.status === 409;
+      if (conflict) refreshMemory();
+      showToast({ type: conflict ? "info" : "error", message: e instanceof Error ? e.message : "Не удалось сжать историю" });
     } finally {
-      setBusy(false);
+      setPending(null);
     }
   };
   const changeLast = async (action: CompactionAction) => {
-    if (!state || !current || busy) return;
-    setBusy(true);
+    if (!state || !current || busy || saving) return;
+    setPending("changeLast");
     try {
       const saved = await memoryApi.changeLast(storyId, action, state.pointId, current.id);
       setState({ ...state, versions: [saved, ...state.versions] });
       onChanged();
       showToast({ type: "success", message: action === "undo" ? "Сжатие удалено" : "Сжатие перегенерировано" });
     } catch (e) {
-      if (e instanceof ApiError && e.status === 409) {
-        retry((v) => v + 1);
-        onChanged();
-      }
+      if (e instanceof ApiError && e.status === 409) refreshMemory();
       showToast({ type: "error", message: e instanceof Error ? e.message : "Не удалось изменить сжатие" });
     } finally {
-      setBusy(false);
-    }
-  };
-  const update = async (patch: Partial<StorySettings>) => {
-    setBusy(true);
-    try {
-      await onUpdate(patch);
-    } finally {
-      setBusy(false);
+      setPending(null);
     }
   };
   return (
@@ -102,7 +103,7 @@ export function StoryCompactCard({ storyId, messages, settings, stats, onUpdate,
         description="Заменять ранние сцены памятью этой ветки. Оригиналы сохранятся."
         checked={enabled}
         disabled={!stats.compactAvailable || busy}
-        onChange={(e) => update({ compactEnabled: e.currentTarget.checked })}
+        onChange={(e) => onUpdate({ compactEnabled: e.currentTarget.checked })}
       />
       {!stats.compactAvailable && (
         <Text size="sm" c="dimmed">
@@ -120,7 +121,7 @@ export function StoryCompactCard({ storyId, messages, settings, stats, onUpdate,
             }
             checked={stats.contextLimit != null && settings.compactAutoEnabled}
             disabled={busy || stats.contextLimit == null}
-            onChange={(e) => update({ compactAutoEnabled: e.currentTarget.checked })}
+            onChange={(e) => onUpdate({ compactAutoEnabled: e.currentTarget.checked })}
           />
           <ValueSlider
             label="Размер порции"
@@ -131,7 +132,7 @@ export function StoryCompactCard({ storyId, messages, settings, stats, onUpdate,
             max={MEMORY_PORTION.max}
             step={MEMORY_PORTION.step}
             format={(v) => fmt(v) + " ток."}
-            onCommit={(compactPortion) => update({ compactPortion })}
+            onCommit={(compactPortion) => onUpdate({ compactPortion })}
           />
           {!stats.compactReady && stats.tokensLive >= portion * 2 && (
             <Text size="sm" c="dimmed">
@@ -141,6 +142,9 @@ export function StoryCompactCard({ storyId, messages, settings, stats, onUpdate,
           <Button
             variant="light"
             leftSection={<Shrink size={18} />}
+            loading={compacting}
+            aria-busy={compacting}
+            aria-disabled={saving || undefined}
             disabled={busy || !state || state.pointId !== messages.at(-1)?.id || !stats.compactReady}
             onClick={compact}
           >
@@ -158,7 +162,7 @@ export function StoryCompactCard({ storyId, messages, settings, stats, onUpdate,
             </Button>
           ) : (
             <>
-              <LastCompactionActions busy={busy} versions={state.versions} beats={beats} onAction={changeLast} />
+              <LastCompactionActions busy={busy} saving={saving} versions={state.versions} beats={beats} onAction={changeLast} />
               <Box style={{ borderTop: "1px solid var(--app-color-divider)" }} pt="md">
                 <Group justify="space-between" gap={4}>
                   <Text fw={500}>Долгосрочная память</Text>

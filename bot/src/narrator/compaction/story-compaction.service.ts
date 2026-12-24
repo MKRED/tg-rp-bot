@@ -22,7 +22,7 @@ function signature(c: StoryContext) {
 
 @Injectable()
 export class StoryCompactionService {
-  private readonly busy = new Set<number>();
+  private readonly busy = new Map<number, "request" | "compacting">();
   constructor(
     private readonly access: StoryContextService,
     private readonly repo: CompactionsRepository,
@@ -31,8 +31,10 @@ export class StoryCompactionService {
 
   /** Взаимное исключение ручных сжатий и отправок, включая проверку повторной доставки. */
   async run<T>(storyId: number, requestId: string | undefined, action: () => Promise<T>) {
-    if (this.busy.has(storyId)) throw new ConflictException("Дождитесь завершения текущего запроса.");
-    this.busy.add(storyId);
+    const active = this.busy.get(storyId);
+    if (active === "compacting") throw new ConflictException("Сжатие уже выполняется. Дождитесь завершения.");
+    if (active) throw new ConflictException("Дождитесь завершения текущего запроса.");
+    this.busy.set(storyId, "request");
     try {
       await this.repo.checkRequest(storyId, requestId);
       return await action();
@@ -107,6 +109,8 @@ export class StoryCompactionService {
 
   /** После каждого ответа сверяем состояние ветки, даже если модель получила более раннюю память. */
   private async updateMemory(userId: string, ctx: StoryContext, original: StoryMemory, excerpt: string) {
+    // Обычная отправка тоже может перейти к сжатию. Блокировку снимает run после записи версии.
+    if (this.busy.has(ctx.story.id)) this.busy.set(ctx.story.id, "compacting");
     const input = { template: ctx.template, preset: ctx.preset, memory: original };
     const initial = signature(ctx);
     const ask = async (request: ResponsesRequestOptions) => {

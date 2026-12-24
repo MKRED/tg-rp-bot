@@ -38,12 +38,12 @@
   transition: background-color 150ms ease;
 
   @media (hover: hover) {
-    &:hover {
+    &:not(:disabled):hover {
       background-color: light-dark(var(--mantine-color-gray-2), var(--mantine-color-dark-4));
     }
   }
 
-  &:active {
+  &:not(:disabled):active {
     background-color: light-dark(var(--mantine-color-gray-2), var(--mantine-color-dark-4));
   }
 }

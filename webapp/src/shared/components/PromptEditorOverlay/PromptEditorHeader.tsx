@@ -24,7 +24,7 @@ export function PromptEditorHeader({
 }: PromptEditorHeaderProps) {
   return (
     <div className={styles.header}>
-      <Button disabled={saving} variant="subtle" color="gray" onClick={onDiscard} flex="none">
+      <Button className={styles.headerButton} disabled={saving} variant="subtle" color="gray" onClick={onDiscard} flex="none">
         Отмена
       </Button>
       <UnstyledButton
@@ -33,13 +33,13 @@ export function PromptEditorHeader({
         aria-expanded={toolbarVisible}
         aria-label={toolbarVisible ? "Скрыть инструменты" : "Показать инструменты"}
       >
-        <Text fw={600} truncate>
+        <Text fw={600} lineClamp={2} className={styles.title}>
           {title}
         </Text>
         {/* Шеврон подсказывает, что заголовок нажимается; поворот — что панель открыта. */}
         <ChevronDown size={16} className={styles.chevron} data-open={toolbarVisible || undefined} aria-hidden />
       </UnstyledButton>
-      <Button loading={saving} disabled={!dirty} onClick={onSave} flex="none">
+      <Button className={styles.headerButton} loading={saving} disabled={!dirty} onClick={onSave} flex="none">
         Готово
       </Button>
     </div>

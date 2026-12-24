@@ -1,5 +1,5 @@
 import { Clapperboard } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { useParams } from "react-router-dom";
 import { ROUTES, bookEditPath, narratorTemplateEditPath, presetEditPath, storySettingsPath } from "../../app/routes";
 import { useTransitionNavigate } from "../../app/useTransitionNavigate";
@@ -10,6 +10,7 @@ import { PromptEditorField } from "../../shared/components/PromptEditorField";
 import { SettingsCard } from "../../shared/components/SettingsCard";
 import { TitleCard } from "../../shared/components/TitleCard";
 import { TranslateSettingsCard } from "../../shared/components/TranslateSettingsCard";
+import { useQueuedSettings } from "../../shared/hooks/useQueuedSettings";
 import { confirmAction } from "../../shared/telegram/confirm";
 import { useToast } from "../../shared/toast";
 import {
@@ -26,7 +27,7 @@ import {
   useStorySettings,
   useStoryStats,
   type StoryLinkTarget,
-  type StorySettings,
+  type StoryDetail,
 } from "../../features/narrator";
 
 /** Куда ведёт строка «Состава истории»: редактирование записи, а если её удалили — список. */
@@ -48,43 +49,38 @@ export function StorySettingsPage() {
   const navigate = useTransitionNavigate();
   const { showToast } = useToast();
   const { story, loading: storyLoading } = useStory(storyId);
-  const { settings, loading: settingsLoading, update } = useStorySettings(storyId);
+  const { settings: savedSettings, loading: settingsLoading, save } = useStorySettings(storyId);
   const { stats, loading: statsLoading, reload: reloadStats } = useStoryStats(storyId);
   const [deleting, setDeleting] = useState(false);
-  const [premise, setPremise] = useState("");
-  // Последняя сохранённая премиза — useStory не отдаёт setStory, поэтому держим её здесь.
-  const savedPremise = useRef("");
+  const [savedText, setSavedText] = useState<Partial<Pick<StoryDetail, "title" | "premise">>>({});
 
-  useEffect(() => {
-    if (!story) return;
-    setPremise(story.premise);
-    savedPremise.current = story.premise;
-  }, [story]);
-
-  const handleUpdate = async (patch: Partial<StorySettings>) => {
-    if (await update(patch)) {
-      if (patch.compactEnabled !== undefined || patch.compactPortion !== undefined) await reloadStats();
-    } else showToast({ type: "error", message: "Не удалось сохранить настройку" });
-  };
+  // Все поля экрана меняются сразу. Название и премизу API принимает отдельными PATCH.
+  const { settings, update, saving } = useQueuedSettings(
+    { ...savedSettings, title: story?.title ?? null, premise: story?.premise ?? "", ...savedText },
+    async ({ title, premise, ...patch }) => {
+      try {
+        if (title !== undefined) {
+          const result = await renameStory(storyId, title ?? "");
+          setSavedText((prev) => ({ ...prev, ...result }));
+        }
+        if (premise !== undefined) {
+          const result = await updateStoryPremise(storyId, premise);
+          setSavedText((prev) => ({ ...prev, ...result }));
+        }
+        if (Object.keys(patch).length) await save(patch);
+        if (premise !== undefined || patch.compactEnabled !== undefined || patch.compactPortion !== undefined) {
+          await reloadStats();
+        }
+      } catch (err) {
+        console.error("Failed to update story settings", err);
+        const field = title !== undefined ? "название" : premise !== undefined ? "премизу" : "настройку";
+        showToast({ type: "error", message: `Не удалось сохранить ${field}` });
+      }
+    },
+  );
 
   // returnTo — чтобы «Назад» Telegram с экрана книги/шаблона/пресета вернула сюда (BackButtonBridge).
   const openLink = (target: StoryLinkTarget) => navigate(linkPath(target), { state: { returnTo: storySettingsPath(storyId) } });
-
-  const handlePremiseChange = async (next: string) => {
-    const trimmed = next.trim();
-    setPremise(trimmed);
-    if (trimmed === savedPremise.current.trim()) return;
-    try {
-      const res = await updateStoryPremise(storyId, trimmed);
-      savedPremise.current = res.premise;
-      setPremise(res.premise);
-      void reloadStats();
-    } catch (err) {
-      console.error("Failed to update story premise", err);
-      setPremise(savedPremise.current);
-      showToast({ type: "error", message: "Не удалось сохранить премизу" });
-    }
-  };
 
   const handleDelete = async () => {
     const ok = await confirmAction("Удалить историю? Все биты будут потеряны.", {
@@ -109,7 +105,7 @@ export function StorySettingsPage() {
   return (
     <AppPage
       title="Настройки истории"
-      tabTitle={story && `${story.title ?? story.book.name} — настройки истории`}
+      tabTitle={story && `${settings.title ?? story.book.name} — настройки истории`}
       loading={loading}
     >
       {!story ? (
@@ -117,12 +113,11 @@ export function StorySettingsPage() {
       ) : (
         <>
           <TitleCard
-            title={story.title}
+            title={settings.title}
             placeholder={story.book.name}
             description="Оставьте пустым, чтобы показывать имя книги знаний"
             ariaLabel="Название истории"
-            onRename={async (title) => (await renameStory(storyId, title)).title}
-            errorMessage="Не удалось сохранить название"
+            onCommit={(title) => update({ title: title || null })}
           />
           <StoryLinksCard story={story} onOpen={openLink} />
           <SettingsCard title="Премиза">
@@ -130,14 +125,17 @@ export function StorySettingsPage() {
               header="Сценарий / премиза"
               hint="Куда вести сцену, тон, завязка. В текст истории не попадает, но влияет на следующие биты."
               placeholder="Куда ведём историю, тон, завязка…"
-              value={premise}
-              onChange={handlePremiseChange}
+              value={settings.premise}
+              onChange={(value) => {
+                const premise = value.trim();
+                if (premise !== settings.premise.trim()) update({ premise });
+              }}
             />
           </SettingsCard>
-          <StoryFeedCard settings={settings} onUpdate={handleUpdate} />
+          <StoryFeedCard settings={settings} onUpdate={update} />
           <TranslateSettingsCard
             settings={settings}
-            onUpdate={handleUpdate}
+            onUpdate={update}
             scopeOptions={SCOPE_OPTIONS}
             autoScopeOptions={AUTO_SCOPE_OPTIONS}
             description="Кнопка перевода под битами и директивами"
@@ -146,7 +144,8 @@ export function StorySettingsPage() {
             messages={story.messages}
             storyId={storyId}
             settings={settings}
-            onUpdate={handleUpdate}
+            onUpdate={update}
+            saving={saving}
             stats={stats}
             onChanged={reloadStats}
           />

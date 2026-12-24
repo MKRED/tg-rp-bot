@@ -231,9 +231,33 @@ it("при повторной доставке и параллельном за�
   repo.checkRequest.mockRejectedValueOnce(new Error("повтор"));
   await expect(service.compact("u", 5, "same")).rejects.toThrow();
   await service.run(5, undefined, async () => {
-    await expect(service.compact("u", 5)).rejects.toThrow();
+    await expect(service.compact("u", 5)).rejects.toThrow("Дождитесь завершения текущего запроса.");
   });
   expect(llm.respond).not.toHaveBeenCalled();
+});
+it("повторное нажатие после перезагрузки во время сжатия даёт уведомление без второго запроса к модели", async () => {
+  const { service, llm, repo } = setup();
+  const started = Promise.withResolvers<void>();
+  const response = Promise.withResolvers<ResponsesResult>();
+  llm.respond.mockImplementationOnce(() => {
+    started.resolve();
+    return response.promise;
+  });
+  const first = service.compact("u", 5, "first", 3, 4);
+  await started.promise;
+  try {
+    await expect(service.compact("u", 5, "after-reload", 3, 4)).rejects.toMatchObject({
+      status: 409,
+      message: "Сжатие уже выполняется. Дождитесь завершения.",
+    });
+    expect(llm.respond).toHaveBeenCalledTimes(1);
+    expect(repo.save).not.toHaveBeenCalled();
+  } finally {
+    response.resolve(patch("-old\n+new"));
+    await first;
+  }
+  expect(repo.save).toHaveBeenCalledTimes(1);
+  await service.run(5, undefined, async () => {});
 });
 it("одна структура для пустой и уже заполненной памяти", () => {
   const headings = [

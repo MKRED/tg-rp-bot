@@ -8,6 +8,7 @@ interface Props {
   versions: MemoryVersion[];
   beats: Map<number, number>;
   busy: boolean;
+  saving: boolean;
   onAction: (action: CompactionAction) => Promise<void>;
 }
 
@@ -21,7 +22,7 @@ export function lastRange(versions: MemoryVersion[], beats: Map<number, number>)
   return { label: prev + 1 === end ? `Бит ${end}` : `Биты ${prev + 1}–${end}`, edited: last.edited };
 }
 
-export function LastCompactionActions({ versions, beats, busy, onAction }: Props) {
+export function LastCompactionActions({ versions, beats, busy, saving, onAction }: Props) {
   const range = lastRange(versions, beats);
   const [action, setAction] = useState<CompactionAction | null>(null);
   const undo = action === "undo";
@@ -56,10 +57,10 @@ export function LastCompactionActions({ versions, beats, busy, onAction }: Props
             </ActionIcon>
           </Menu.Target>
           <Menu.Dropdown>
-            <Menu.Item mih={44} leftSection={<RefreshCw size={18} />} disabled={busy} onClick={() => setAction("regenerate")}>
+            <Menu.Item mih={44} leftSection={<RefreshCw size={18} />} disabled={busy || saving} onClick={() => setAction("regenerate")}>
               Перегенерировать
             </Menu.Item>
-            <Menu.Item mih={44} leftSection={<Trash2 size={18} />} color="red" disabled={busy} onClick={() => setAction("undo")}>
+            <Menu.Item mih={44} leftSection={<Trash2 size={18} />} color="red" disabled={busy || saving} onClick={() => setAction("undo")}>
               Удалить сжатие
             </Menu.Item>
           </Menu.Dropdown>

@@ -5,21 +5,28 @@ import { estimateTokens } from "../../text/tokens";
 import { PromptEditorOverlay } from "../PromptEditorOverlay";
 import styles from "./PromptEditorField.module.css";
 
-interface PromptEditorFieldProps {
+interface PromptFieldProps {
   header: string;
   hint?: string;
   placeholder?: string;
   value: string;
-  onChange: (value: string) => void;
+  disabled?: boolean;
+  /** Для полей с общим точным счётчиком можно скрыть приблизительную оценку. */
+  showTokenEstimate?: boolean;
+  /** Родительское окно передаёт фокус и кнопку «Назад» редактору. */
+  onOpenChange?: (open: boolean) => void;
   /** Сколько строк текста видно в превью. По умолчанию 4. */
   previewLines?: number;
   /** Действие над полем в конце строки заголовка (после счётчика токенов), например «очистить». */
   headerAction?: ReactNode;
 }
 
+type PromptEditorFieldProps = PromptFieldProps &
+  ({ readOnly: true; onChange?: never } | { readOnly?: boolean; onChange: (value: string) => void });
+
 /**
  * Поле длинного промпта: подпись (с подсказкой по тапу и счётчиком токенов) и превью текста, обрезанное
- * по строкам. Тап по превью открывает PromptEditorOverlay — редактирование на весь экран.
+ * по строкам. Тап открывает редактор или, при readOnly, просмотр с копированием.
  */
 export function PromptEditorField({
   header,
@@ -27,10 +34,23 @@ export function PromptEditorField({
   placeholder,
   value,
   onChange,
+  readOnly = false,
+  disabled = false,
+  showTokenEstimate = true,
+  onOpenChange,
   previewLines = 4,
   headerAction,
 }: PromptEditorFieldProps) {
   const [open, setOpen] = useState(false);
+  const toggle = (next: boolean) => {
+    setOpen(next);
+    onOpenChange?.(next);
+  };
+  const emptyView = readOnly && !value.trim();
+  const save = (next: string) => {
+    onChange?.(next);
+    toggle(false);
+  };
 
   return (
     <div>
@@ -45,23 +65,31 @@ export function PromptEditorField({
                   <Info size={16} />
                 </ActionIcon>
               </Popover.Target>
-              <Popover.Dropdown>
+              {/* Escape закрывает подсказку, оставляя родительское окно открытым. */}
+              <Popover.Dropdown data-mantine-stop-propagation="true">
                 <Text size="sm">{hint}</Text>
               </Popover.Dropdown>
             </Popover>
           )}
         </Text>
-        <Text size="xs" c="dimmed" className={styles.tokens}>
-          ~{estimateTokens(value)} токенов
-        </Text>
+        {showTokenEstimate && (
+          <Text size="xs" c="dimmed" className={styles.tokens}>
+            ~{estimateTokens(value)} токенов
+          </Text>
+        )}
         {headerAction}
       </div>
 
-      <UnstyledButton className={styles.field} onClick={() => setOpen(true)} aria-label={`${header}: редактировать`}>
+      <UnstyledButton
+        className={styles.field}
+        onClick={() => toggle(true)}
+        disabled={disabled || emptyView}
+        aria-label={`${header}: ${emptyView ? "пусто" : readOnly ? "просмотреть" : "редактировать"}`}
+      >
         <Text size="sm" c={value ? undefined : "dimmed"} lineClamp={previewLines} className={styles.preview}>
-          {value || "Нажмите, чтобы заполнить"}
+          {emptyView ? "Не заполнено" : value || "Нажмите, чтобы заполнить"}
         </Text>
-        <ChevronRight size={18} className={styles.chevron} aria-hidden />
+        {!emptyView && <ChevronRight size={18} className={styles.chevron} aria-hidden />}
       </UnstyledButton>
 
       <PromptEditorOverlay
@@ -69,11 +97,8 @@ export function PromptEditorField({
         title={header}
         placeholder={placeholder}
         value={value}
-        onSave={(next) => {
-          onChange(next);
-          setOpen(false);
-        }}
-        onClose={() => setOpen(false)}
+        onSave={readOnly ? undefined : save}
+        onClose={() => toggle(false)}
       />
     </div>
   );

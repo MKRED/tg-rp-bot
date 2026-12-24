@@ -45,7 +45,24 @@
   }
 }
 
-/* Длинный заголовок обрезается многоточием, шеврон не сжимается. */
+.readerTitle {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* На узком экране оставляем место под две строки заголовка, сохраняя высоту кнопок. */
+@media (width < 30em) {
+  .headerButton {
+    padding-inline: var(--mantine-spacing-xs);
+  }
+
+  .title {
+    font-size: var(--mantine-font-size-sm);
+    line-height: 1.35;
+  }
+}
+
 .titleToggle {
   flex: 1;
   min-width: 0;
@@ -130,13 +147,11 @@
 }
 
 /* Поле без рамки на всю оставшуюся высоту. 16px — иначе iOS зумит страницу при фокусе. */
+.reader,
 .textarea {
   flex: 1;
   min-height: 0;
   width: 100%;
-  resize: none;
-  border: none;
-  outline: none;
   background: transparent;
   color: var(--mantine-color-text);
   font-family: var(--mantine-font-family);
@@ -144,6 +159,19 @@
   line-height: 1.5;
   padding: var(--mantine-spacing-md);
   padding-bottom: calc(var(--mantine-spacing-md) + var(--tg-viewport-safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));
+}
+
+.reader {
+  overflow-y: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.textarea {
+  resize: none;
+  border: none;
+  outline: none;
 }
 
 .textarea::placeholder {
