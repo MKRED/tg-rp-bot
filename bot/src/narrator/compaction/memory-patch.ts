@@ -50,7 +50,11 @@ export function applyMemoryPatch(fields: StoryMemory, result: ResponsesResult): 
     throw new MemoryValidationError("The response was incomplete. Use a shorter, complete patch.");
   if (result.incompleteReason) throw new BadRequestException("Модель не завершила ответ. Предыдущая версия сохранена.");
   if (!result.toolCalls?.length) {
-    if (result.content.trim() === "NO_CHANGE") return fields;
+    if (result.content.trim() === "NO_CHANGE") {
+      // При повторном сжатии у исходного текста могут быть новые закрепления.
+      validateMemory(fields);
+      return fields;
+    }
     throw new MemoryValidationError(
       "Unexpected text without an apply_patch call. Explanations and plain text patches are invalid.",
     );
@@ -113,7 +117,7 @@ function correctionItems({ result, feedback }: Correction, room: number) {
 
 export function memoryRequest(
   userId: string,
-  ctx: StoryContext,
+  ctx: Pick<StoryContext, "template" | "preset"> & { memory: StoryMemory | null },
   excerpt: string,
   correction?: Correction,
 ): ResponsesRequestOptions {

@@ -2,6 +2,7 @@ import { Box, Button, Group, Loader, Switch, Text } from "@mantine/core";
 import {
   MEMORY_LIMIT,
   MEMORY_PORTION,
+  type CompactionAction,
   type MemoryState,
   type StoryMessage,
   type StorySettings,
@@ -9,10 +10,12 @@ import {
 } from "@tg-rp-bot/shared";
 import { BookOpen, Shrink } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { ApiError } from "../../../../../shared/api/client";
 import { SettingsCard } from "../../../../../shared/components/SettingsCard";
 import { useToast } from "../../../../../shared/toast";
 import { memoryApi } from "../../../api/compact-api";
 import { MemoryEditor, coverage } from "./MemoryEditor";
+import { LastCompactionActions } from "./LastCompactionActions";
 import { ValueSlider } from "./ValueSlider";
 
 const fmt = (v: number) => v.toLocaleString("ru-RU");
@@ -62,6 +65,24 @@ export function StoryCompactCard({ storyId, messages, settings, stats, onUpdate,
       showToast({ type: "success", message: "Память обновлена" });
     } catch (e) {
       showToast({ type: "error", message: e instanceof Error ? e.message : "Не удалось сжать историю" });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const changeLast = async (action: CompactionAction) => {
+    if (!state || !current || busy) return;
+    setBusy(true);
+    try {
+      const saved = await memoryApi.changeLast(storyId, action, state.pointId, current.id);
+      setState({ ...state, versions: [saved, ...state.versions] });
+      onChanged();
+      showToast({ type: "success", message: action === "undo" ? "Сжатие удалено" : "Сжатие перегенерировано" });
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 409) {
+        retry((v) => v + 1);
+        onChanged();
+      }
+      showToast({ type: "error", message: e instanceof Error ? e.message : "Не удалось изменить сжатие" });
     } finally {
       setBusy(false);
     }
@@ -120,19 +141,24 @@ export function StoryCompactCard({ storyId, messages, settings, stats, onUpdate,
           <Button
             variant="light"
             leftSection={<Shrink size={18} />}
-            disabled={busy || !state || !stats.compactReady}
+            disabled={busy || !state || state.pointId !== messages.at(-1)?.id || !stats.compactReady}
             onClick={compact}
           >
             Сжать сейчас
           </Button>
           {state === undefined ? (
             <Loader size="sm" />
+          ) : state && state.pointId !== messages.at(-1)?.id ? (
+            <Text size="sm" c="dimmed">
+              Активная ветка изменилась. Заново откройте настройки истории.
+            </Text>
           ) : state === null ? (
             <Button variant="default" onClick={() => retry((v) => v + 1)}>
               Загрузить память повторно
             </Button>
           ) : (
             <>
+              <LastCompactionActions busy={busy} versions={state.versions} beats={beats} onAction={changeLast} />
               <Box style={{ borderTop: "1px solid var(--app-color-divider)" }} pt="md">
                 <Group justify="space-between" gap={4}>
                   <Text fw={500}>Долгосрочная память</Text>

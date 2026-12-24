@@ -16,6 +16,7 @@ import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import type {
   CanvasResolution,
   AutoTranslateScope,
+  MemoryVersion,
   PromptTranslateEngine,
   ReasoningEffort,
   TranslateScope,
@@ -734,7 +735,7 @@ export const storyMemory = pgTable("story_memory_versions", {
   pointId: bigint("point_id", { mode: "number" }).notNull().references(() => storyMessages.id, { onDelete: "cascade" }),
   previousId: bigint("previous_id", { mode: "number" }).references((): AnyPgColumn => storyMemory.id, { onDelete: "set null" }),
   coveredThrough: bigint("covered_through", { mode: "number" }).references(() => storyMessages.id, { onDelete: "cascade" }),
-  source: text("source").$type<"author" | "model">().notNull(),
+  source: text("source").$type<MemoryVersion["source"]>().notNull(),
   memory: text("memory").notNull(),
   pinned: text("pinned").notNull(),
   requestId: uuid("request_id").unique(),

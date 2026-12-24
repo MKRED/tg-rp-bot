@@ -7,6 +7,12 @@ import { pluralRu } from "../../../../../shared/text/pluralRu";
 import { confirmAction } from "../../../../../shared/telegram/confirm";
 import { pushBackInterceptor } from "../../../../../shared/telegram/backInterceptor";
 
+const sourceLabel = {
+  author: "Правка автора",
+  model: "Сжатие",
+  regenerate: "Перегенерация",
+  undo: "Удаление сжатия",
+};
 const fmt = (n: number) => n.toLocaleString("ru-RU");
 
 export function coverage(version: MemoryVersion | undefined, beats: Map<number, number>) {
@@ -14,10 +20,10 @@ export function coverage(version: MemoryVersion | undefined, beats: Map<number, 
   const through = beats.get(version.coveredThrough);
   return through === 1 ? "Бит 1" : through ? `Биты 1–${through}` : "Обновите историю";
 }
-function date(version: MemoryVersion) {
+function date(version: MemoryVersion, compact = false) {
   return new Date(version.createdAt).toLocaleString("ru-RU", {
     day: "numeric",
-    month: "short",
+    month: compact ? "2-digit" : "short",
     year: "numeric",
     hour: "2-digit",
     minute: "2-digit",
@@ -47,7 +53,7 @@ export function MemoryEditor({ versions, beats, onCount, onSave, onClose }: Prop
   const tokens = past && version ? version.tokens : count;
   const options = versions
     .slice(1)
-    .map((v, i) => ({ value: String(i + 1), label: `Версия ${versions.length - i - 1} · ${date(v)}` }));
+    .map((v, i) => ({ value: String(i + 1), label: `№ ${versions.length - i - 1} · ${date(v, true)}` }));
   const update = (changes: Partial<StoryMemory>) => {
     setCount(null);
     setError("");
@@ -126,8 +132,7 @@ export function MemoryEditor({ versions, beats, onCount, onSave, onClose }: Prop
               return (
                 <Box>
                   <Text size="sm" fw={500}>
-                    № {versions.length - Number(option.value)} · {coverage(v, beats)} ·{" "}
-                    {v.source === "model" ? "Сжатие" : "Правка автора"}
+                    № {versions.length - Number(option.value)} · {coverage(v, beats)} · {sourceLabel[v.source]}
                   </Text>
                   <Text size="xs" c="dimmed">
                     {date(v)}
@@ -140,7 +145,7 @@ export function MemoryEditor({ versions, beats, onCount, onSave, onClose }: Prop
         <Box>
           <Text fw={500} size="sm">
             {coverage(version, beats)}
-            {version && (past ? (version.source === "model" ? " · Сжатие" : " · Правка автора") : ` · ${date(version)}`)}
+            {version && (past ? ` · ${sourceLabel[version.source]}` : ` · ${date(version)}`)}
           </Text>
           <Text size="sm" c="dimmed" mt={4}>
             {past

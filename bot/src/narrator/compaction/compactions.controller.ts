@@ -1,5 +1,6 @@
 import { Body, Controller, Get, HttpCode, Param, ParseIntPipe, Post, Put } from "@nestjs/common";
-import { IsInt, IsOptional, IsString, IsUUID, ValidateIf } from "class-validator";
+import { IsInt, IsOptional, IsString, IsUUID, Min, ValidateIf } from "class-validator";
+import type { LastCompactionInput } from "@tg-rp-bot/shared";
 import { CurrentUser } from "../../auth/current-user.decorator.js";
 import { StoryContextService } from "../story-context.service.js";
 import { memoryTokens } from "./compactions.repository.js";
@@ -20,6 +21,12 @@ class CompactDto {
   @IsOptional() @IsUUID() requestId?: string;
 }
 
+class LastCompactionDto implements LastCompactionInput {
+  @IsInt() @Min(1) pointId!: number;
+  @IsInt() @Min(1) versionId!: number;
+  @IsUUID() requestId!: string;
+}
+
 @Controller("stories/:id")
 export class CompactionsController {
   constructor(
@@ -32,6 +39,18 @@ export class CompactionsController {
   @HttpCode(200)
   compact(@CurrentUser() userId: string, @Param("id", ParseIntPipe) id: number, @Body() input: CompactDto) {
     return this.compaction.compact(userId, id, input.requestId, input.pointId, input.versionId);
+  }
+
+  @Post("compact/regenerate")
+  @HttpCode(200)
+  regenerate(@CurrentUser() userId: string, @Param("id", ParseIntPipe) id: number, @Body() input: LastCompactionDto) {
+    return this.compaction.changeLast(userId, id, "regenerate", input);
+  }
+
+  @Post("compact/undo")
+  @HttpCode(200)
+  undo(@CurrentUser() userId: string, @Param("id", ParseIntPipe) id: number, @Body() input: LastCompactionDto) {
+    return this.compaction.changeLast(userId, id, "undo", input);
   }
 
   @Get("memory")

@@ -14,10 +14,16 @@ export interface StoryMemory {
   memory: string;
   pinned: string;
 }
+export type CompactionAction = "regenerate" | "undo";
+export interface LastCompactionInput {
+  pointId: number;
+  versionId: number;
+  requestId: string;
+}
 export interface MemoryVersion extends StoryMemory {
   id: number;
   createdAt: string;
-  source: "author" | "model";
+  source: "author" | "model" | CompactionAction;
   tokens: number;
   coveredThrough: number | null;
 }
@@ -28,6 +34,18 @@ export interface MemoryState {
 export interface MemoryEdit extends StoryMemory {
   pointId: number;
   versionId: number | null;
+}
+
+/** Версии идут от текущей к ранним. Граница сдвигается вперёд лишь у первоначального сжатия. */
+export function lastCompaction(versions: readonly MemoryVersion[]) {
+  const current = versions[0];
+  const through = current?.coveredThrough;
+  if (!current || through == null) return null;
+  const index = versions.findIndex((v) => v.coveredThrough === through && v.source === "model");
+  if (index < 0) return null;
+  const base = versions[index + 1] ?? null;
+  const latest = versions.find((v) => v.coveredThrough === through && (v.source === "model" || v.source === "regenerate"))!;
+  return { through, base, edited: current.memory !== latest.memory };
 }
 
 /** beat — бит рассказчика; continue — «Дальше» (маркер); directive — режиссёрская директива. */

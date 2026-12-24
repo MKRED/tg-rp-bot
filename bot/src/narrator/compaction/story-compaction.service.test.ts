@@ -1,3 +1,4 @@
+import type { MemoryVersion } from "@tg-rp-bot/shared";
 import { describe, expect, it, vi } from "vitest";
 import { StoryCompactionService } from "./story-compaction.service.js";
 import { applyMemoryPatch, memoryRequest } from "./memory-patch.js";
@@ -42,7 +43,7 @@ const ctx = {
 } as unknown as StoryContext;
 function setup() {
   const access = { requireRow: vi.fn(), requireContext: vi.fn().mockResolvedValue(ctx) };
-  const repo = { save: vi.fn(), checkRequest: vi.fn() };
+  const repo = { save: vi.fn(), checkRequest: vi.fn(), history: vi.fn() };
   const llm = { respond: vi.fn().mockResolvedValue(patch("-old\n+new")) };
   return { access, repo, llm, service: new StoryCompactionService(access as never, repo as never, llm as never) };
 }
@@ -275,4 +276,146 @@ it("не начинает ручное сжатие из устаревшей в
   await expect(service.compact("u", 5, undefined, 2, 4)).rejects.toThrow();
   await expect(service.compact("u", 5, undefined, 3, null)).rejects.toThrow();
   expect(llm.respond).not.toHaveBeenCalled();
+});
+
+describe("последнее сжатие выбранной ветки", () => {
+  const input = { pointId: 3, versionId: 7, requestId: "request" };
+  function version(
+    id: number,
+    source: MemoryVersion["source"],
+    coveredThrough: number | null,
+    memory: string,
+    pinned = "then",
+  ): MemoryVersion {
+    return { id, source, coveredThrough, memory, pinned, createdAt: "", tokens: 0 };
+  }
+  const original = version(4, "author", 1, fields.memory);
+  const versions = [
+    version(7, "author", 2, "manual", "now"),
+    version(6, "regenerate", 2, "another"),
+    version(5, "model", 2, "first"),
+    original,
+    version(3, "model", 1, "initial"),
+  ];
+  function prepare(chain = versions) {
+    const s = setup();
+    const active = {
+      ...ctx,
+      settings: { ...ctx.settings, compactPortion: 20000 },
+      template: { compactionPrompt: "new prompt", promptOrder: [] },
+      story: {
+        ...ctx.story,
+        messages: [
+          { id: 1, kind: "beat", content: "earlier" },
+          { id: 11, kind: "directive", content: "secret" },
+          { id: 14, kind: "beat", content: "edited" },
+          { id: 15, kind: "continue", content: "next" },
+          { id: 2, kind: "beat", content: "through" },
+          { id: 3, kind: "beat", content: "later" },
+        ],
+      },
+      memory: chain[0],
+    };
+    s.access.requireContext.mockResolvedValue(active);
+    s.repo.history.mockResolvedValue({ pointId: 3, versions: chain });
+    return { ...s, active };
+  }
+
+  it("повторно сжимает те же биты с актуальным текстом и закреплениями независимо от размера новой порции", async () => {
+    const { service, llm, repo } = prepare();
+    llm.respond.mockResolvedValueOnce({ content: "wrong" });
+    await service.changeLast("u", 5, "regenerate", input);
+    expect(llm.respond).toHaveBeenCalledTimes(2);
+    for (const [request] of llm.respond.mock.calls) {
+      expect(request.input.slice(0, 2)).toEqual([
+        { role: "system", content: "new prompt" },
+        {
+          role: "user",
+          content:
+            "<current_memory>\nold\nuntouched\n</current_memory>\n\n<pinned_memory>\nnow\n</pinned_memory>\n\n<excerpt_to_compress>\nedited\n\nthrough\n</excerpt_to_compress>",
+        },
+      ]);
+    }
+    expect(repo.checkRequest).toHaveBeenCalledWith(5, input.requestId);
+    expect(repo.save).toHaveBeenCalledExactlyOnceWith(
+      "u",
+      5,
+      3,
+      7,
+      { memory: "new\nuntouched", pinned: "now" },
+      2,
+      "regenerate",
+      input.requestId,
+    );
+  });
+  it("отмена восстанавливает текст до исходного сжатия без вызова модели", async () => {
+    const { service, llm, repo } = prepare();
+    await service.changeLast("u", 5, "undo", input);
+    expect(llm.respond).not.toHaveBeenCalled();
+    expect(repo.save).toHaveBeenCalledExactlyOnceWith(
+      "u",
+      5,
+      3,
+      7,
+      { memory: original.memory, pinned: "now" },
+      1,
+      "undo",
+      input.requestId,
+    );
+  });
+  it.each(["", "prefilled"])("первое сжатие с исходным текстом «%s», NO_CHANGE и удаление", async (memory) => {
+    const chain = [version(7, "model", 1, "result", "now")];
+    if (memory) chain.push(version(2, "author", null, memory));
+    const { service, llm, repo } = prepare(chain);
+    llm.respond.mockResolvedValue({ content: "NO_CHANGE" });
+    await service.changeLast("u", 5, "regenerate", input);
+    expect(repo.save).toHaveBeenCalledWith("u", 5, 3, 7, { memory, pinned: "now" }, 1, "regenerate", input.requestId);
+    await service.changeLast("u", 5, "undo", input);
+    expect(repo.save).toHaveBeenCalledWith("u", 5, 3, 7, { memory, pinned: "now" }, null, "undo", input.requestId);
+  });
+  it("после отмены можно убрать ещё одну порцию, не затрагивая отменённую", async () => {
+    const chain = [version(8, "undo", 1, original.memory, "now"), ...versions];
+    const { service, repo } = prepare(chain);
+    await service.changeLast("u", 5, "undo", { ...input, versionId: 8 });
+    expect(repo.save).toHaveBeenCalledWith("u", 5, 3, 8, { memory: "", pinned: "now" }, null, "undo", input.requestId);
+  });
+  it("останавливается при смене точки, версии, выключенном сжатии или чужой границе", async () => {
+    const { service, active, repo, llm } = prepare();
+    const run = (change = {}) => service.changeLast("u", 5, "regenerate", { ...input, ...change });
+    await expect(run({ pointId: 1 })).rejects.toThrow();
+    await expect(run({ versionId: 6 })).rejects.toThrow();
+    active.settings.compactEnabled = false;
+    await expect(run()).rejects.toThrow();
+    active.settings.compactEnabled = true;
+    for (const chain of [
+      versions.slice(1),
+      [version(7, "author", null, "notes")],
+      [version(7, "model", 44, "")],
+      [version(7, "model", 1, ""), version(1, "model", 2, "")],
+      [version(7, "model", 2, ""), version(1, "model", 44, "")],
+    ]) {
+      repo.history.mockResolvedValue({ versions: chain });
+      await expect(run()).rejects.toThrow();
+    }
+    expect(llm.respond).not.toHaveBeenCalled();
+    expect(repo.save).not.toHaveBeenCalled();
+  });
+  it("не сохраняет при смене версии во время ответа", async () => {
+    const { service, active, access, repo, llm } = prepare();
+    access.requireContext.mockResolvedValueOnce(active).mockResolvedValue({ ...active, memory: original });
+    await expect(service.changeLast("u", 5, "regenerate", input)).rejects.toThrow(/изменилась/);
+    expect(llm.respond).toHaveBeenCalledTimes(1);
+    expect(repo.save).not.toHaveBeenCalled();
+  });
+  it("не превышает 4000 токенов при увеличенных закреплениях, включая NO_CHANGE", async () => {
+    const { service, repo, llm } = prepare([
+      version(7, "model", 1, "", " pin".repeat(2001)),
+      version(2, "author", null, " old".repeat(2100)),
+    ]);
+    await expect(service.changeLast("u", 5, "undo", input)).rejects.toThrow(/закрепления/);
+    llm.respond.mockResolvedValue({ content: "NO_CHANGE" });
+    await expect(service.changeLast("u", 5, "regenerate", input)).rejects.toThrow(/4000/);
+    expect(llm.respond).toHaveBeenCalledTimes(2);
+    expect(repo.save).not.toHaveBeenCalled();
+  });
 });

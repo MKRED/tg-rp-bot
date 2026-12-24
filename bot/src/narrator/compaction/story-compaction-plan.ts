@@ -33,8 +33,12 @@ export function selectPortion(costs: number[], beats: boolean[], size: number) {
   return { total, end, covered };
 }
 
+export function compactionEnabled(ctx: StoryContext) {
+  return ctx.settings.compactEnabled && compactComponentOn(storyPromptOrder(ctx.template));
+}
+
 export function planStoryCompaction(ctx: StoryContext) {
-  const enabled = ctx.settings.compactEnabled && compactComponentOn(storyPromptOrder(ctx.template));
+  const enabled = compactionEnabled(ctx);
   const { continueMarker } = resolveNarratorMarkers(ctx.template);
   const live = liveTail(ctx.story.messages, enabled ? ctx.memory : null);
   const past = live.at(-1)?.role === "user" ? live.slice(0, -1) : live;
